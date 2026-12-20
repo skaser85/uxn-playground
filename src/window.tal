@@ -1,0 +1,117 @@
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|20 @Screen &vector $2 &width $2 &height $2 &auto $1 &pad $1 &x $2 &y $2 &addr $2 &pixel $1 &sprite $1
+
+|0000
+  @Box  &x $2 &y $2 &w $2 &h $2 &color $1
+
+|0000
+  @box  &x $2 &y $2 &w $2 &h $2 &color $1
+  @box2 &x $2 &y $2 &w $2 &h $2 &color $1
+  @speed $2
+  @ptr $1
+
+|0100
+	( set 4-color RGB palette )
+	#f077 .System/r DEO2
+	#f0b5 .System/g DEO2
+	#f092 .System/b DEO2
+
+  #0028 .box/x STZ2
+  #0028 .box/y STZ2
+  #000a .box/w STZ2
+  #000a .box/h STZ2
+  #02   .box/color STZ
+
+  #0028 .box2/x STZ2
+  #0040 .box2/y STZ2
+  #000a .box2/w STZ2
+  #000a .box2/h STZ2
+  #03   .box2/color STZ
+   
+  #0001 .speed STZ2
+
+  ;on-frame .Screen/vector DEO2
+ 
+BRK
+
+@on-frame ( -> )
+  ( everything here runs 60 times per second )
+  ;clear-screen JSR2
+
+  .box ;draw-box JSR2
+  .box2 ;draw-box JSR2
+
+  .speed LDZ2 .box/x LDZ2 ADD2 .box/x STZ2
+  
+  .speed LDZ2 .box2/x LDZ2 ADD2 .box2/x STZ2
+BRK
+
+@clear-screen ( -> )
+  #0000 .Screen/x DEO2
+  #0000 .Screen/y DEO2
+  #80 .Screen/pixel DEO
+JMP2r
+
+@draw-box ( box-zp -- )
+	.ptr STZ
+
+	.ptr LDZ .Box/h ADD LDZ2 ( push loop limit for rows: .Box/h onto the stack )
+  #0000 ( push loop counter start for rows onto the stack )
+	&row ( create a label for row looping )
+    ( duplicate the loop counter variable value so that it's not lost when we add it later )
+    DUP2 
+    ( load the value of the address of .ptr and push it onto the stack )
+    .ptr LDZ 
+    ( get the byte offset of the .Box/y variable and push it on the stack )
+		.Box/y 
+    ( add the value at the .ptr variable ( box's base address ) to the .Box/y offset value to get the box's y position within the .box object and push that onto the stack ) 
+    ADD 
+    ( load that box's y cooridnate value from the position on top of the stack ) 
+    LDZ2
+    ( add the box's y coordinate value and the loop counter to get the y position of that pixel of the box and push that onto the stack )
+    ADD2 
+    ( push the .Screen/y address onto the stack )
+    .Screen/y 
+    ( write the box's y coordinate value address to the .Screen/y address )
+    DEO2
+    
+    ( load the value of the address of .ptr and load it onto the stack )
+		.ptr LDZ 
+    ( push the byte offset of the .Box/w variable onto the stack ) 
+    .Box/w 
+    ( add the value at the .ptr variable ( box's base address ) to the .Box/w offset value to get the position of the box's width variable within the .box object and push that onto the stack ) 
+    ADD 
+    ( load that box's width value from the position on top of the stack ) 
+    LDZ2 ( loop limit for cols )
+    ( push loop counter start for cols onto the stack ) 
+    #0000
+		&col ( create a label for column looping )
+			DUP2 ( dup the col loop counter variable value )
+      ( load the box's address from the .ptr variable onto the stack )
+      .ptr LDZ 
+      ( push the byte offset of the x variable from the Box object )
+      .Box/x 
+      ( add the box's base address and the byte offset fo the x variable to get the address of the box's x coordinate ) 
+      ADD 
+      ( load the value of the box's x coordinate address onto the stack ) 
+      LDZ2 
+      ( add the col's loop counter variable to the box's x coordinate ) 
+      ADD2 
+      ( push the address of .Screen/x onto the stack ) 
+      .Screen/x 
+      ( write the box's x address to .Screen/x ) 
+      DEO2
+
+      ( get the color value )
+			.ptr LDZ .Box/color ADD 
+      ( load the color value and write it to .Screen/pixel ) 
+      LDZ .Screen/pixel DEO
+
+      
+			INC2 GTH2k ?&col
+		POP2 POP2
+		INC2 GTH2k ?&row
+	POP2 POP2
+JMP2r
+
+
