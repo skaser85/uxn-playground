@@ -2,13 +2,13 @@
 |20 @Screen &vector $2 &width $2 &height $2 &auto $1 &pad $1 &x $2 &y $2 &addr $2 &pixel $1 &sprite $1
 
 |0000
-  @Box  &x $2 &y $2 &w $2 &h $2 &color $1
+  @Box  &x $2 &y $2 &w $2 &h $2 &color $1 &speed $2 &dir $1
 
 |0000
-  @box  &x $2 &y $2 &w $2 &h $2 &color $1
-  @box2 &x $2 &y $2 &w $2 &h $2 &color $1
-  @speed $2
-  @ptr $1
+  @box  &x $2 &y $2 &w $2 &h $2 &color $1 &speed $2 &dir $1
+  @box2 &x $2 &y $2 &w $2 &h $2 &color $1 &speed $2 &dir $1
+  @base $1
+  @ZeroSentinel $2
 
 |0100
 	( set 4-color RGB palette )
@@ -16,20 +16,22 @@
 	#f0b5 .System/g DEO2
 	#f092 .System/b DEO2
 
+  #8000 .ZeroSentinel STZ2 
+
   #0028 .box/x STZ2
   #0028 .box/y STZ2
   #000a .box/w STZ2
   #000a .box/h STZ2
   #02   .box/color STZ
+  #000a .box/speed STZ2
 
   #0028 .box2/x STZ2
   #0040 .box2/y STZ2
   #000a .box2/w STZ2
   #000a .box2/h STZ2
   #03   .box2/color STZ
+  #000c .box2/speed STZ2
    
-  #0001 .speed STZ2
-
   ;on-frame .Screen/vector DEO2
  
 BRK
@@ -39,11 +41,11 @@ BRK
   ;clear-screen JSR2
 
   .box ;draw-box JSR2
-  .box2 ;draw-box JSR2
-
-  .speed LDZ2 .box/x LDZ2 ADD2 .box/x STZ2
+  .box ;move-box JSR2
   
-  .speed LDZ2 .box2/x LDZ2 ADD2 .box2/x STZ2
+  .box2 ;draw-box JSR2
+  .box2 ;move-box JSR2
+  
 BRK
 
 @clear-screen ( -> )
@@ -52,22 +54,22 @@ BRK
   #80 .Screen/pixel DEO
 JMP2r
 
-@draw-box ( box-zp -- )
-	.ptr STZ
+@get-addr ( base offset - field-addr )
+  ADD
+JMP2r
 
-	.ptr LDZ .Box/h ADD LDZ2 ( push loop limit for rows: .Box/h onto the stack )
-  #0000 ( push loop counter start for rows onto the stack )
+@draw-box ( box-zp -- )
+	.base STZ
+
+	( push loop limit for rows: .Box/h onto the stack )
+  .base LDZ .Box/h ;get-addr JSR2 LDZ2
+  ( push loop counter start for rows onto the stack )
+  #0000 
 	&row ( create a label for row looping )
     ( duplicate the loop counter variable value so that it's not lost when we add it later )
     DUP2 
-    ( load the value of the address of .ptr and push it onto the stack )
-    .ptr LDZ 
-    ( get the byte offset of the .Box/y variable and push it on the stack )
-		.Box/y 
-    ( add the value at the .ptr variable ( box's base address ) to the .Box/y offset value to get the box's y position within the .box object and push that onto the stack ) 
-    ADD 
-    ( load that box's y cooridnate value from the position on top of the stack ) 
-    LDZ2
+    ( get the address of box's y coordiate and push the value onto the stack ) 
+    .base LDZ .Box/y ;get-addr JSR2 LDZ2
     ( add the box's y coordinate value and the loop counter to get the y position of that pixel of the box and push that onto the stack )
     ADD2 
     ( push the .Screen/y address onto the stack )
@@ -75,26 +77,14 @@ JMP2r
     ( write the box's y coordinate value address to the .Screen/y address )
     DEO2
     
-    ( load the value of the address of .ptr and load it onto the stack )
-		.ptr LDZ 
-    ( push the byte offset of the .Box/w variable onto the stack ) 
-    .Box/w 
-    ( add the value at the .ptr variable ( box's base address ) to the .Box/w offset value to get the position of the box's width variable within the .box object and push that onto the stack ) 
-    ADD 
-    ( load that box's width value from the position on top of the stack ) 
-    LDZ2 ( loop limit for cols )
+   ( push loop limit for rows: .Box/h onto the stack ) 
+		.base LDZ .Box/w ;get-addr JSR2 LDZ2
     ( push loop counter start for cols onto the stack ) 
     #0000
 		&col ( create a label for column looping )
 			DUP2 ( dup the col loop counter variable value )
-      ( load the box's address from the .ptr variable onto the stack )
-      .ptr LDZ 
-      ( push the byte offset of the x variable from the Box object )
-      .Box/x 
-      ( add the box's base address and the byte offset fo the x variable to get the address of the box's x coordinate ) 
-      ADD 
-      ( load the value of the box's x coordinate address onto the stack ) 
-      LDZ2 
+      ( load the box's address from the .base variable onto the stack )
+      .base LDZ .Box/x ;get-addr JSR2 LDZ2
       ( add the col's loop counter variable to the box's x coordinate ) 
       ADD2 
       ( push the address of .Screen/x onto the stack ) 
@@ -103,10 +93,9 @@ JMP2r
       DEO2
 
       ( get the color value )
-			.ptr LDZ .Box/color ADD 
+			.base LDZ .Box/color ;get-addr JSR2 LDZ 
       ( load the color value and write it to .Screen/pixel ) 
-      LDZ .Screen/pixel DEO
-
+      .Screen/pixel DEO
       
 			INC2 GTH2k ?&col
 		POP2 POP2
@@ -114,4 +103,88 @@ JMP2r
 	POP2 POP2
 JMP2r
 
+@move-box ( box-zp -- )
+  .base STZ
+  
 
+  ( speed )
+  .base LDZ .Box/x ;get-addr JSR2 ( box's x position address )
+  DUP ( save a copy for later when you want to write the new x position )
+  LDZ2 ( load the value from the address of the current x position at the top of the stack )
+  .base LDZ .Box/speed ;get-addr JSR2 LDZ2 ( get the box's speed value )
+  
+  .base LDZ .Box/dir ;get-addr JSR2 LDZ ( get the box's dir value )
+  #00 EQU ?&sum ( if box's dir value == 0, then we add, else we subtract )
+    SUB2 !&store-speed 
+  &sum 
+    ADD2 
+   
+  &store-speed
+    ROT ( pull the box's x position address to the top of the stack )
+    STZ2 ( store that new x position back in the box object )
+ 
+  ( left )
+  .base LDZ .Box/x ;get-addr JSR2
+  ( dup this value for use later )
+  DUP
+  LDZ2 ( load the value from the address at the top of the stack )
+  .ZeroSentinel LDZ2
+  ( if the box's left side is greater than 0x8000 ( i.e., less than 0 but wrapped around ) )
+  LTH2 ?{
+   
+    #0000 ( push 0 onto the top of the stack ) 
+    ROT (pull the box's x position address to top of the stack ) 
+    STZ2 ( move box position back to 0 )
+    
+    .base LDZ ;flip-speed JSR2 
+    
+    !&right
+  }
+
+  POP ( if we get here, then we didn't end up needing the dup'd .box/x addr, so we need to get rid of it )
+
+  ( right )
+  &right
+    .base LDZ .Box/x ;get-addr JSR2
+    ( dup this value for use later )
+    DUP
+    LDZ2 ( load the value from the address at the top of the stack )
+    .base LDZ .Box/w ;get-addr JSR2 LDZ2 ( load the box's width value )
+    ADD2 ( get the right side position of the box )
+    .Screen/width DEI2 ( get the width of the screen ) 
+    ( if the box's right side is greater than the screen width )
+    LTH2 ?{
+      
+      .Screen/width DEI2 (get the width of the screen )
+      .base LDZ .Box/w ;get-addr JSR2 LDZ2 ( load the box's width value )
+      SUB2 ( subtract the box's width value from the screen's width to reposition the box fully on the screen )
+
+      ROT (pull the box's x position address to top of the stack ) 
+      STZ2 ( store that position as the box's x position )
+      
+      .base LDZ ;flip-speed JSR2 
+      
+      !&done
+    }
+
+  POP ( if we get here, then we didn't end up needing the dup'd .box/x addr, so we need to get rid of it )
+
+  &done  
+JMP2r
+
+@flip-speed
+    .base STZ
+
+    ( flip speed the other way )
+    .base LDZ .Box/dir ;get-addr JSR2 ( box's dir address )
+    DUP ( store a copy of the box's dir address for storing the new value later )
+    LDZ ( load the value at box's dir address )
+    #00 EQU ?&flip01
+      #00 !&store-dir ( push a literal 0 onto the stack and store it )
+    &flip01 
+      #01 ( push a literal 1 onto the stack )
+    &store-dir
+      SWP ( move the address of box's dir to the top of the stack )
+      STZ
+
+JMP2r
