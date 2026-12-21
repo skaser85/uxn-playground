@@ -5,11 +5,21 @@
   @Box  &x $2 &y $2 &w $2 &h $2 &color $1 &horz-speed $2 &horz-dir $1 &vert-speed $2 &vert-dir $1
 
 |0000
+  @Wall &x $2 &y $2 &w $2 &h $2 &color $1
+
+|0000
   @box  &x $2 &y $2 &w $2 &h $2 &color $1 &horz-speed $2 &horz-dir $1 &vert-speed $2 &vert-dir $1
+  
+  @wall1 &x $2 &y $2 &w $2 &h $2 &color $1
+  
   @base $1
   @dir  $1
   @speed $1
   @coord $1
+  @x_off $1
+  @y_off $1
+  @color_off $1
+  
   @ZeroSentinel $2
 
 |0100
@@ -25,10 +35,19 @@
   #000a .box/w STZ2
   #000a .box/h STZ2
   #02   .box/color STZ
-  #000a .box/horz-speed STZ2
+  #0003 .box/horz-speed STZ2
   #00   .box/horz-dir STZ
-  #000a .box/vert-speed STZ2
+  #0003 .box/vert-speed STZ2
   #00   .box/vert-dir STZ
+
+  #0008 .wall1/w STZ2
+  #0010 .wall1/h STZ2
+  #0038 .wall1/x STZ2
+  .Screen/height DEI2
+  .wall1/h LDZ2 
+  SUB2
+  .wall1/y STZ2
+  #01 .wall1/color STZ
 
   ;on-frame .Screen/vector DEO2
  
@@ -38,7 +57,9 @@ BRK
   ( everything here runs 60 times per second )
   ;clear-screen JSR2
 
-  .box ;draw-box JSR2
+  .Wall/color .Wall/y .Wall/x ;wall-sprite-16 .wall1 ;draw-sprite JSR2
+
+  .Box/color .Box/y .Box/x ;ball-sprite .box ;draw-sprite JSR2
   .box ;move-box JSR2
   
 BRK
@@ -53,49 +74,24 @@ JMP2r
   ADD
 JMP2r
 
-@draw-box ( box-zp -- )
-	.base STZ
+@draw-sprite ( color-offset1 y-offset2 x-offset2 sprite2* base1 -- )
+  .base STZ
 
-	( push loop limit for rows: .Box/h onto the stack )
-  .base LDZ .Box/h ;get-addr JSR2 LDZ2
-  ( push loop counter start for rows onto the stack )
-  #0000 
-	&row ( create a label for row looping )
-    ( duplicate the loop counter variable value so that it's not lost when we add it later )
-    DUP2 
-    ( get the address of box's y coordiate and push the value onto the stack ) 
-    .base LDZ .Box/y ;get-addr JSR2 LDZ2
-    ( add the box's y coordinate value and the loop counter to get the y position of that pixel of the box and push that onto the stack )
-    ADD2 
-    ( push the .Screen/y address onto the stack )
-    .Screen/y 
-    ( write the box's y coordinate value address to the .Screen/y address )
-    DEO2
-    
-   ( push loop limit for rows: .Box/h onto the stack ) 
-		.base LDZ .Box/w ;get-addr JSR2 LDZ2
-    ( push loop counter start for cols onto the stack ) 
-    #0000
-		&col ( create a label for column looping )
-			DUP2 ( dup the col loop counter variable value )
-      ( load the box's address from the .base variable onto the stack )
-      .base LDZ .Box/x ;get-addr JSR2 LDZ2
-      ( add the col's loop counter variable to the box's x coordinate ) 
-      ADD2 
-      ( push the address of .Screen/x onto the stack ) 
-      .Screen/x 
-      ( write the box's x address to .Screen/x ) 
-      DEO2
+  .Screen/addr DEO2
 
-      ( get the color value )
-			.base LDZ .Box/color ;get-addr JSR2 LDZ 
-      ( load the color value and write it to .Screen/pixel ) 
-      .Screen/pixel DEO
-      
-			INC2 GTH2k ?&col
-		POP2 POP2
-		INC2 GTH2k ?&row
-	POP2 POP2
+  .x_off STZ
+  .y_off STZ
+  .color_off STZ
+
+  .base LDZ .x_off LDZ ;get-addr JSR2 LDZ2
+  .Screen/x DEO2
+  
+  .base LDZ .y_off LDZ ;get-addr JSR2 LDZ2
+  .Screen/y DEO2
+ 
+  .base LDZ .color_off LDZ ;get-addr JSR2 LDZ
+  .Screen/sprite DEO
+
 JMP2r
 
 @move-box ( box-zp -- )
@@ -103,6 +99,8 @@ JMP2r
  
   .base LDZ .Box/x .Box/horz-speed .Box/horz-dir ;push-box JSR2 
   .base LDZ .Box/y .Box/vert-speed .Box/vert-dir ;push-box JSR2
+
+  !&left
 
   ( left )
   &left
@@ -241,3 +239,41 @@ JMP2r
     STZ2 ( store that new x position back in the box object )
  
 JMP2r
+
+@ball-sprite
+	3c ( ..XXXX.. -> 0011 1100 )
+	7e ( .XXXXXX. -> 0111 1110 )
+	ff ( XXXXXXXX -> 1111 1111 )
+	ff ( XXXXXXXX -> 1111 1111 )
+	ff ( XXXXXXXX -> 1111 1111 )
+	ff ( XXXXXXXX -> 1111 1111 )
+	7e ( .XXXXXX. -> 0111 1110 )
+	3c ( ..XXXX.. -> 0011 1100 )
+
+@wall-sprite-8
+	ff ( XXXXXXXX -> 1111 1111 )
+	81 ( X......X -> 1000 0001 )
+	81 ( X......X -> 1000 0001 )
+	81 ( X......X -> 1000 0001 )
+	81 ( X......X -> 1000 0001 )
+	81 ( X......X -> 1000 0001 )
+	81 ( X......X -> 1000 0001 )
+	81 ( X......X -> 1000 0001 )
+
+@wall-sprite-16
+	ff ( XXXXXXXX -> 1111 1111 )
+	81 ( X......X -> 1000 0001 )
+	81 ( X......X -> 1000 0001 )
+	81 ( X......X -> 1000 0001 )
+	81 ( X......X -> 1000 0001 )
+	81 ( X......X -> 1000 0001 )
+	81 ( X......X -> 1000 0001 )
+	81 ( X......X -> 1000 0001 )
+	81 ( X......X -> 1000 0001 )
+	81 ( X......X -> 1000 0001 )
+	81 ( X......X -> 1000 0001 )
+	81 ( X......X -> 1000 0001 )
+	81 ( X......X -> 1000 0001 )
+	81 ( X......X -> 1000 0001 )
+	81 ( X......X -> 1000 0001 )
+	81 ( X......X -> 1000 0001 )
