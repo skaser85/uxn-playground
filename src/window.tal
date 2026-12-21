@@ -2,12 +2,14 @@
 |20 @Screen &vector $2 &width $2 &height $2 &auto $1 &pad $1 &x $2 &y $2 &addr $2 &pixel $1 &sprite $1
 
 |0000
-  @Box  &x $2 &y $2 &w $2 &h $2 &color $1 &speed $2 &dir $1
+  @Box  &x $2 &y $2 &w $2 &h $2 &color $1 &horz-speed $2 &horz-dir $1 &vert-speed $2 &vert-dir $1
 
 |0000
-  @box  &x $2 &y $2 &w $2 &h $2 &color $1 &speed $2 &dir $1
-  @box2 &x $2 &y $2 &w $2 &h $2 &color $1 &speed $2 &dir $1
+  @box  &x $2 &y $2 &w $2 &h $2 &color $1 &horz-speed $2 &horz-dir $1 &vert-speed $2 &vert-dir $1
   @base $1
+  @dir  $1
+  @speed $1
+  @coord $1
   @ZeroSentinel $2
 
 |0100
@@ -23,15 +25,11 @@
   #000a .box/w STZ2
   #000a .box/h STZ2
   #02   .box/color STZ
-  #000a .box/speed STZ2
+  #000a .box/horz-speed STZ2
+  #00   .box/horz-dir STZ
+  #000a .box/vert-speed STZ2
+  #00   .box/vert-dir STZ
 
-  #0028 .box2/x STZ2
-  #0040 .box2/y STZ2
-  #000a .box2/w STZ2
-  #000a .box2/h STZ2
-  #03   .box2/color STZ
-  #000c .box2/speed STZ2
-   
   ;on-frame .Screen/vector DEO2
  
 BRK
@@ -42,9 +40,6 @@ BRK
 
   .box ;draw-box JSR2
   .box ;move-box JSR2
-  
-  .box2 ;draw-box JSR2
-  .box2 ;move-box JSR2
   
 BRK
 
@@ -105,41 +100,28 @@ JMP2r
 
 @move-box ( box-zp -- )
   .base STZ
-  
-
-  ( speed )
-  .base LDZ .Box/x ;get-addr JSR2 ( box's x position address )
-  DUP ( save a copy for later when you want to write the new x position )
-  LDZ2 ( load the value from the address of the current x position at the top of the stack )
-  .base LDZ .Box/speed ;get-addr JSR2 LDZ2 ( get the box's speed value )
-  
-  .base LDZ .Box/dir ;get-addr JSR2 LDZ ( get the box's dir value )
-  #00 EQU ?&sum ( if box's dir value == 0, then we add, else we subtract )
-    SUB2 !&store-speed 
-  &sum 
-    ADD2 
-   
-  &store-speed
-    ROT ( pull the box's x position address to the top of the stack )
-    STZ2 ( store that new x position back in the box object )
  
+  .base LDZ .Box/x .Box/horz-speed .Box/horz-dir ;push-box JSR2 
+  .base LDZ .Box/y .Box/vert-speed .Box/vert-dir ;push-box JSR2
+
   ( left )
-  .base LDZ .Box/x ;get-addr JSR2
-  ( dup this value for use later )
-  DUP
-  LDZ2 ( load the value from the address at the top of the stack )
-  .ZeroSentinel LDZ2
-  ( if the box's left side is greater than 0x8000 ( i.e., less than 0 but wrapped around ) )
-  LTH2 ?{
-   
-    #0000 ( push 0 onto the top of the stack ) 
-    ROT (pull the box's x position address to top of the stack ) 
-    STZ2 ( move box position back to 0 )
-    
-    .base LDZ ;flip-speed JSR2 
-    
-    !&right
-  }
+  &left
+    .base LDZ .Box/x ;get-addr JSR2
+    ( dup this value for use later )
+    DUP
+    LDZ2 ( load the value from the address at the top of the stack )
+    .ZeroSentinel LDZ2
+    ( if the box's left side is greater than 0x8000 ( i.e., less than 0 but wrapped around ) )
+    LTH2 ?{
+     
+      #0000 ( push 0 onto the top of the stack ) 
+      ROT (pull the box's x position address to top of the stack ) 
+      STZ2 ( move box position back to 0 )
+      
+      .base LDZ .Box/horz-dir ;flip-speed JSR2 
+      
+      !&right
+    }
 
   POP ( if we get here, then we didn't end up needing the dup'd .box/x addr, so we need to get rid of it )
 
@@ -162,21 +144,69 @@ JMP2r
       ROT (pull the box's x position address to top of the stack ) 
       STZ2 ( store that position as the box's x position )
       
-      .base LDZ ;flip-speed JSR2 
-      
-      !&done
+      .base LDZ .Box/horz-dir ;flip-speed JSR2 
+     
+      !&top 
     }
 
   POP ( if we get here, then we didn't end up needing the dup'd .box/x addr, so we need to get rid of it )
 
+  ( top )
+  &top
+    .base LDZ .Box/y ;get-addr JSR2
+    ( dup this value for use later )
+    DUP
+    LDZ2 ( load the value from the address at the top of the stack )
+    .ZeroSentinel LDZ2
+    ( if the box's top side is greater than 0x8000 ( i.e., less than 0 but wrapped around ) )
+    LTH2 ?{
+     
+      #0000 ( push 0 onto the top of the stack ) 
+      ROT (pull the box's y position address to top of the stack ) 
+      STZ2 ( move box position back to 0 )
+      
+      .base LDZ .Box/vert-dir ;flip-speed JSR2 
+      
+      !&bottom
+    }
+
+  POP ( if we get here, then we didn't end up needing the dup'd .box/y addr, so we need to get rid of it )
+
+  ( bottom )
+  &bottom
+    .base LDZ .Box/y ;get-addr JSR2
+    ( dup this value for use later )
+    DUP
+    LDZ2 ( load the value from the address at the top of the stack )
+    .base LDZ .Box/h ;get-addr JSR2 LDZ2 ( load the box's height value )
+    ADD2 ( get the bottom side position of the box )
+    .Screen/height DEI2 ( get the height of the screen ) 
+    ( if the box's bottom is greater than the screen height )
+    LTH2 ?{
+      
+      .Screen/height DEI2 (get the height of the screen )
+      .base LDZ .Box/h ;get-addr JSR2 LDZ2 ( load the box's height value )
+      SUB2 ( subtract the box's height value from the screen's height to reposition the box fully on the screen )
+
+      ROT (pull the box's y position address to top of the stack ) 
+      STZ2 ( store that position as the box's y position )
+      
+      .base LDZ .Box/vert-dir ;flip-speed JSR2 
+     
+      !&done 
+    }
+
+  POP ( if we get here, then we didn't end up needing the dup'd .box/y addr, so we need to get rid of it )
+
   &done  
 JMP2r
 
-@flip-speed
+@flip-speed ( base-addr dir-offset -- )
+    .dir STZ
     .base STZ
 
     ( flip speed the other way )
-    .base LDZ .Box/dir ;get-addr JSR2 ( box's dir address )
+    .base LDZ .dir LDZ ;get-addr JSR2 ( box's *-dir address )
     DUP ( store a copy of the box's dir address for storing the new value later )
     LDZ ( load the value at box's dir address )
     #00 EQU ?&flip01
@@ -187,4 +217,27 @@ JMP2r
       SWP ( move the address of box's dir to the top of the stack )
       STZ
 
+JMP2r
+
+@push-box ( base-addr coord-offset speed-offset dir-offset -- )
+  .dir STZ
+  .speed STZ
+  .coord STZ
+  .base STZ
+
+  .base LDZ .coord LDZ ;get-addr JSR2 ( box's x or y position address )
+  DUP ( save a copy for later when you want to write the new position )
+  LDZ2 ( load the value from the address of the current position at the top of the stack )
+  .base LDZ .speed LDZ ;get-addr JSR2 LDZ2 ( get the box's speed value )
+  
+  .base LDZ .dir LDZ ;get-addr JSR2 LDZ ( get the box's dir value )
+  #00 EQU ?&sum ( if box's dir value == 0, then we add, else we subtract )
+    SUB2 !&store-speed 
+  &sum 
+    ADD2 
+   
+  &store-speed
+    ROT ( pull the box's x position address to the top of the stack )
+    STZ2 ( store that new x position back in the box object )
+ 
 JMP2r
