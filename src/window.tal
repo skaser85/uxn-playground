@@ -19,9 +19,19 @@
   @y_off $1
   @color_off $1
   @r1 $1
-  @r2 $2
+  @r2 $1
   
-  @ZeroSentinel $2
+  @PastLeftSideOfScreenSentinel $2
+  @CollisionBitMask $2
+
+  @NoCollisionSentinel $2
+  @TRBCollisionSentinel $2
+  @RBLCollisionSentinel $2
+  @TRLCollisionSentinel $2
+  @TBLCollisionSentinel $2
+  @TRBLCollisionSentinel $2
+  @TestCollisionSentinel $2
+
 
 |0100
 	( set 4-color RGB palette )
@@ -29,11 +39,20 @@
 	#f0b5 .System/g DEO2
 	#f092 .System/b DEO2
 
-  #8000 .ZeroSentinel STZ2 
+  #8000 .PastLeftSideOfScreenSentinel STZ2 
+  #0000 .NoCollisionSentinel STZ2
+  #0111 .TRBCollisionSentinel STZ2
+  #1110 .RBLCollisionSentinel STZ2
+  #1011 .TRLCollisionSentinel STZ2
+  #1101 .TBLCollisionSentinel STZ2
+  #1111 .TRBLCollisionSentinel STZ2
+  #1000 .TestCollisionSentinel STZ2
 
-  #0028 .ball/x STZ2
+  ( #0028 .ball/x STZ2 )
   #0028 .ball/y STZ2
   #000a .ball/w STZ2
+  ( testing only )
+  .Screen/width DEI2 #0002 DIV2 .ball/x STZ2  
   #000a .ball/h STZ2
   #02   .ball/color STZ
   #0003 .ball/horz-speed STZ2
@@ -61,7 +80,22 @@ BRK
   .wall1 ;draw-rect JSR2
 
   .Ball/color .Ball/y .Ball/x ;ball-sprite .ball ;draw-sprite JSR2
-  .ball ;move-ball JSR2
+
+  
+  .ball .wall1 ;check-collision-rect-rect JSR2
+  .CollisionBitMask STZ2
+
+  .CollisionBitMask LDZ2 .TestCollisionSentinel LDZ2 EQU2 ?{
+    .ball/color LDZ
+    #02 NEQ ?{
+      #03 .ball/color STZ
+      !&move
+    }
+    #02 .ball/color STZ
+  }
+  
+  &move
+    .ball ;move-ball JSR2
   
 BRK
 
@@ -115,7 +149,7 @@ JMP2r
     DEO2
     
    ( push loop limit for rows: .Ball/h onto the stack ) 
-		.base LDZ .Ball/w ;get-addr JSR2 LDZ2
+		.base LDZ .Rect/w ;get-addr JSR2 LDZ2
     ( push loop counter start for cols onto the stack ) 
     #0000
 		&col ( create a label for column looping )
@@ -147,6 +181,7 @@ JMP2r
   #0010 right collision only    ( do nothing )
   #0100 bottom collision only   ( do nothing )
   #1000 left collison only      ( do nothing )
+  ( we're assuming that no rotation is happening ) 
   #0011 top/right collision     ( should be impossible with rectangles )
   #0101 top/bottom collision    ( should be impossible with rectangles )
   #1001 top/left collision      ( should be impossible with rectangles )
@@ -160,88 +195,103 @@ JMP2r
   #1111 top/right/bottom/left   ( totally inside - nuclear explosion )
 )
 @check-collision-rect-rect ( r1 r2 -- collided-orientation-2 )
-  (W: r1* r2* )
-  (R: return-addr )
-  #0000 STH2 (store the variable for collecting collision detections on the return stack )
+  ( W: r1* r2* )
+  ( R: return-addr )
+  #0000 STH2 ( store the variable for collecting collision detections on the return stack )
 
-  (W: r1* r2* )
-  (R: return-addr collision-detction-var )
-  SWP
-  (W: r2* r1* )
-  (R: return-addr collision-detction-var )
-  .r1 STZ
+  ( W: r1* r2* )
+  ( R: return-addr collision-detction-var )
+  .r2 STZ
   
-  (W: r2* .r1* )
-  (R: return-addr collision-detction-var )
+  ( W: r1* )
+  ( R: return-addr collision-detction-var )
+  .r1 STZ
+
+  ( W: -- )
+  ( R: return-addr collision-detction-var )
   .r1 LDZ .Rect/x ;get-addr JSR2
   
-  (W: r2* .r1/x* )
-  (R: return-addr collision-detction-var )
+  ( W: .r1/x* )
+  ( R: return-addr collision-detction-var )
   DUP ( dup this value for use later )
   
-  (W: r2* .r1/x* .r1/x* )
-  (R: return-addr collision-detction-var )
+  ( W: .r1/x* .r1/x* )
+  ( R: return-addr collision-detction-var )
   LDZ2 ( load the value from the address at the top of the stack )
-  
-  (W: r2* .r1/x* .r1/x )
-  (R: return-addr collision-detction-var )
-  ROT ( pull r2* to the top of the stack )
-  
-  (W: .r1/x* .r1/x r2* ) 
-  LDZ .Rect/x ;get-addr JSR2 LDZ2
  
-  ( poop, i think i need to get r2's right side and check r1's left against r2's right ) 
-  (W: .r1/x* .r1/x .r2/x )
-  ( if r1's left side is greater than r2's left side )
-  GTH2k ?{ ( keep both operands from the GTH2 opcode )
+  ( W: .r1/x* .r1/x )
+  ( R: return-addr collision-detction-var )
+  .r2 LDZ .Rect/x ;get-addr JSR2 LDZ2
+  
+  ( W: .r1/x* .r1/x .r2/x )
+  ( R: return-addr collision-detction-var )
+  .r2 STZ2 .Rect/w ;get-addr JSR2 LDZ2
+
+  ( W: .r1/x* .r1/x .r2/x .r2/w )
+  ( R: return-addr collision-detction-var )
+  ADD2
+
+  ( W: .r1/x* .r1/x .r2/right )
+  ( R: return-addr collision-detction-var )
+  ( if r1's left side is less than r2's right side )
+  ( need to invert the operation to get ?{ to activate on true )
+  GTH2k ?{ ( keep both operands from the LTH2 opcode )
+    ( TODO: only reset r1 when a valid collision happens, not when only this one check is true ) 
+    ( W: .r1/x* .r1/x .r2/right )
+    ( R: return-addr collision-detction-var )
+    NIP2 ( purge the .r1/x at the second spot on the stack )
     
-    (W: .r1/x* .r1/x .r2/x )
-    ROT (pull r1's x position address to top of the stack )
+    ( W: .r1/x* .r2/right )
+    ( R: return-addr collision-detction-var )
+    ROT ( move the .r1/x* to the top of the stack )
     
-    (W: .r1/x .r2/x .r1/x* )
-    STZ2 ( move ball position to  )
+    ( W: .r2/right .r1/x* )
+    ( R: return-addr collision-detction-var )
+    STZ2 ( move ball position to .r2/right )
+    ( end r1 reset code )
     
-    (W: .r1/x )
-    POP2
+    ( TODO: check the stack annotations from here once the valid collision check is in place )
+    ( W: -- )
+    ( R: return-addr collision-dection-var )
+    STH2r ( pop the collision-detction-var from the Return stack and push it onto the Working stack )
    
-    (W: -- )
-    (R: return-addr collision-dection-var )
-    STH2r 
-   
-    (W: collision-detection-var )
-    (R: return-addr )
-    #1000 
+    ( W: collision-detection-var )
+    ( R: return-addr )
+    #1000 ( push the left-side-collided bit value onto the stack )
 
-    (W: collision-detction-var #1000 )
-    (R: return-addr )
-    ORA2
+    ( W: collision-detction-var #1000 )
+    ( R: return-addr )
+    ORA2 ( bitwise or left-side-collied into collision-detction-var )
 
-    (W: collision-detction-var ( #1*** ) )
-    (R: return-addr )
-    STH2
+    ( W: collision-detction-var ( #1*** ) )
+    ( R: return-addr )
+    STH2 ( pop the collision-detection-var from the Working stack and push it onto the Return stack )
 
-    (W: -- )
-    (R: return-addr collision-detction-var ( #1*** ) )
+    ( W: -- )
+    ( R: return-addr collision-detction-var ( #1*** ) )
 
-    !&right 
+    !&done 
   }
  
   ( if we get here, we need to clean up the stack )
-  (W: .r1/x* .r1/x .r2/x )
+  ( W: .r1/x* .r1/x .r2/right )
+  ( R: return-addr collision-detction-var )
   POP2 
-  (W: .r1/x* .r1/x )
+  ( W: .r1/x* .r1/x )
+  ( R: return-addr collision-detction-var )
   POP2
-  (W: .r1/x* )
+  ( W: .r1/x* )
+  ( R: return-addr collision-detction-var )
   POP
 
   &done
-    (W: -- )
-    (R: return-addr collision-detction-var ( #**** ) )
-    STH2r
+    ( W: -- )
+    ( R: return-addr collision-detction-var ( #**** ) )
+    STH2r ( pop the collision-detction-var from the Return stack and push it onto the Working stack )
 
-    (W: collision-detection-var ( #**** ) )
-    (R: return-addr ) 
-JPM2r
+    ( W: collision-detection-var ( #**** ) )
+    ( R: return-addr ) 
+JMP2r
 
 @move-ball ( ball-zp -- )
   .base STZ
@@ -257,12 +307,12 @@ JPM2r
     ( dup this value for use later )
     DUP
     LDZ2 ( load the value from the address at the top of the stack )
-    .ZeroSentinel LDZ2
+    .PastLeftSideOfScreenSentinel LDZ2
     ( if the ball's left side is greater than 0x8000 ( i.e., less than 0 but wrapped around ) )
     LTH2 ?{
      
       #0000 ( push 0 onto the top of the stack ) 
-      ROT (pull the ball's x position address to top of the stack ) 
+      ROT ( pull the ball's x position address to top of the stack ) 
       STZ2 ( move ball position back to 0 )
       
       .base LDZ .Ball/horz-dir ;flip-speed JSR2 
@@ -284,11 +334,11 @@ JPM2r
     ( if the ball's right side is greater than the screen width )
     LTH2 ?{
       
-      .Screen/width DEI2 (get the width of the screen )
+      .Screen/width DEI2 ( get the width of the screen )
       .base LDZ .Ball/w ;get-addr JSR2 LDZ2 ( load the ball's width value )
       SUB2 ( subtract the ball's width value from the screen's width to reposition the ball fully on the screen )
 
-      ROT (pull the ball's x position address to top of the stack ) 
+      ROT ( pull the ball's x position address to top of the stack ) 
       STZ2 ( store that position as the ball's x position )
       
       .base LDZ .Ball/horz-dir ;flip-speed JSR2 
@@ -304,12 +354,12 @@ JPM2r
     ( dup this value for use later )
     DUP
     LDZ2 ( load the value from the address at the top of the stack )
-    .ZeroSentinel LDZ2
+    .PastLeftSideOfScreenSentinel LDZ2
     ( if the ball's top side is greater than 0x8000 ( i.e., less than 0 but wrapped around ) )
     LTH2 ?{
      
       #0000 ( push 0 onto the top of the stack ) 
-      ROT (pull the ball's y position address to top of the stack ) 
+      ROT ( pull the ball's y position address to top of the stack ) 
       STZ2 ( move ball position back to 0 )
       
       .base LDZ .Ball/vert-dir ;flip-speed JSR2 
@@ -331,11 +381,11 @@ JPM2r
     ( if the ball's bottom is greater than the screen height )
     LTH2 ?{
       
-      .Screen/height DEI2 (get the height of the screen )
+      .Screen/height DEI2 ( get the height of the screen )
       .base LDZ .Ball/h ;get-addr JSR2 LDZ2 ( load the ball's height value )
       SUB2 ( subtract the ball's height value from the screen's height to reposition the ball fully on the screen )
 
-      ROT (pull the ball's y position address to top of the stack ) 
+      ROT ( pull the ball's y position address to top of the stack ) 
       STZ2 ( store that position as the ball's y position )
       
       .base LDZ .Ball/vert-dir ;flip-speed JSR2 
