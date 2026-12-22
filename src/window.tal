@@ -2,16 +2,15 @@
 |20 @Screen &vector $2 &width $2 &height $2 &auto $1 &pad $1 &x $2 &y $2 &addr $2 &pixel $1 &sprite $1
 
 |0000
-  @Box  &x $2 &y $2 &w $2 &h $2 &color $1 &horz-speed $2 &horz-dir $1 &vert-speed $2 &vert-dir $1
+  @Rect  &x $2 &y $2 &w $2 &h $2 &color $1
 
 |0000
-  @Wall &x $2 &y $2 &w $2 &h $2 &color $1
+  @Ball  &x $2 &y $2 &w $2 &h $2 &color $1 &horz-speed $2 &horz-dir $1 &vert-speed $2 &vert-dir $1
 
 |0000
-  @box  &x $2 &y $2 &w $2 &h $2 &color $1 &horz-speed $2 &horz-dir $1 &vert-speed $2 &vert-dir $1
-  
-  @wall1 &x $2 &y $2 &w $2 &h $2 &color $1
-  
+  @ball  &x $2 &y $2 &w $2 &h $2 &color $1 &horz-speed $2 &horz-dir $1 &vert-speed $2 &vert-dir $1
+  @wall1  &x $2 &y $2 &w $2 &h $2 &color $1
+
   @base $1
   @dir  $1
   @speed $1
@@ -19,6 +18,8 @@
   @x_off $1
   @y_off $1
   @color_off $1
+  @r1 $1
+  @r2 $2
   
   @ZeroSentinel $2
 
@@ -30,24 +31,24 @@
 
   #8000 .ZeroSentinel STZ2 
 
-  #0028 .box/x STZ2
-  #0028 .box/y STZ2
-  #000a .box/w STZ2
-  #000a .box/h STZ2
-  #02   .box/color STZ
-  #0003 .box/horz-speed STZ2
-  #00   .box/horz-dir STZ
-  #0003 .box/vert-speed STZ2
-  #00   .box/vert-dir STZ
+  #0028 .ball/x STZ2
+  #0028 .ball/y STZ2
+  #000a .ball/w STZ2
+  #000a .ball/h STZ2
+  #02   .ball/color STZ
+  #0003 .ball/horz-speed STZ2
+  #00   .ball/horz-dir STZ
+  #0003 .ball/vert-speed STZ2
+  #00   .ball/vert-dir STZ
 
-  #0008 .wall1/w STZ2
-  #0010 .wall1/h STZ2
-  #0038 .wall1/x STZ2
+  #001e .wall1/w STZ2 ( 30 )
+  #00c8 .wall1/h STZ2 ( 200 )
+  #0030 .wall1/x STZ2
   .Screen/height DEI2
-  .wall1/h LDZ2 
+  .wall1/h LDZ2
   SUB2
   .wall1/y STZ2
-  #01 .wall1/color STZ
+  #01   .wall1/color STZ
 
   ;on-frame .Screen/vector DEO2
  
@@ -57,10 +58,10 @@ BRK
   ( everything here runs 60 times per second )
   ;clear-screen JSR2
 
-  .Wall/color .Wall/y .Wall/x ;wall-sprite-16 .wall1 ;draw-sprite JSR2
+  .wall1 ;draw-rect JSR2
 
-  .Box/color .Box/y .Box/x ;ball-sprite .box ;draw-sprite JSR2
-  .box ;move-box JSR2
+  .Ball/color .Ball/y .Ball/x ;ball-sprite .ball ;draw-sprite JSR2
+  .ball ;move-ball JSR2
   
 BRK
 
@@ -94,107 +95,255 @@ JMP2r
 
 JMP2r
 
-@move-box ( box-zp -- )
+@draw-rect ( rect-zp -- )
+	.base STZ
+
+	( push loop limit for rows: .Ball/h onto the stack )
+  .base LDZ .Rect/h ;get-addr JSR2 LDZ2
+  ( push loop counter start for rows onto the stack )
+  #0000 
+	&row ( create a label for row looping )
+    ( duplicate the loop counter variable value so that it's not lost when we add it later )
+    DUP2 
+    ( get the address of ball's y coordiate and push the value onto the stack ) 
+    .base LDZ .Rect/y ;get-addr JSR2 LDZ2
+    ( add the ball's y coordinate value and the loop counter to get the y position of that pixel of the ball and push that onto the stack )
+    ADD2 
+    ( push the .Screen/y address onto the stack )
+    .Screen/y 
+    ( write the ball's y coordinate value address to the .Screen/y address )
+    DEO2
+    
+   ( push loop limit for rows: .Ball/h onto the stack ) 
+		.base LDZ .Ball/w ;get-addr JSR2 LDZ2
+    ( push loop counter start for cols onto the stack ) 
+    #0000
+		&col ( create a label for column looping )
+			DUP2 ( dup the col loop counter variable value )
+      ( load the ball's address from the .base variable onto the stack )
+      .base LDZ .Rect/x ;get-addr JSR2 LDZ2
+      ( add the col's loop counter variable to the ball's x coordinate ) 
+      ADD2 
+      ( push the address of .Screen/x onto the stack ) 
+      .Screen/x 
+      ( write the ball's x address to .Screen/x ) 
+      DEO2
+
+      ( get the color value )
+			.base LDZ .Rect/color ;get-addr JSR2 LDZ 
+      ( load the color value and write it to .Screen/pixel ) 
+      .Screen/pixel DEO
+      
+			INC2 GTH2k ?&col
+		POP2 POP2
+		INC2 GTH2k ?&row
+	POP2 POP2
+JMP2r
+
+( 
+ on return, top of stack will be 
+  #0000 no collision
+  #0001 top collision only      ( do nothing )
+  #0010 right collision only    ( do nothing )
+  #0100 bottom collision only   ( do nothing )
+  #1000 left collison only      ( do nothing )
+  #0011 top/right collision     ( should be impossible with rectangles )
+  #0101 top/bottom collision    ( should be impossible with rectangles )
+  #1001 top/left collision      ( should be impossible with rectangles )
+  #0110 right/bottom collision  ( should be impossible with rectangles )
+  #1010 right/left collision    ( should be impossible with rectangles )
+  #1100 bottom/left collision   ( should be impossible with rectangles )
+  #0111 top/right/bottom        ( flip horz dir )
+  #1110 right/bottom/left       ( flip vert dir )
+  #1011 top/right/left          ( flip vert dir ) 
+  #1101 top/bottom/left         ( flip horz dir )
+  #1111 top/right/bottom/left   ( totally inside - nuclear explosion )
+)
+@check-collision-rect-rect ( r1 r2 -- collided-orientation-2 )
+  (W: r1* r2* )
+  (R: return-addr )
+  #0000 STH2 (store the variable for collecting collision detections on the return stack )
+
+  (W: r1* r2* )
+  (R: return-addr collision-detction-var )
+  SWP
+  (W: r2* r1* )
+  (R: return-addr collision-detction-var )
+  .r1 STZ
+  
+  (W: r2* .r1* )
+  (R: return-addr collision-detction-var )
+  .r1 LDZ .Rect/x ;get-addr JSR2
+  
+  (W: r2* .r1/x* )
+  (R: return-addr collision-detction-var )
+  DUP ( dup this value for use later )
+  
+  (W: r2* .r1/x* .r1/x* )
+  (R: return-addr collision-detction-var )
+  LDZ2 ( load the value from the address at the top of the stack )
+  
+  (W: r2* .r1/x* .r1/x )
+  (R: return-addr collision-detction-var )
+  ROT ( pull r2* to the top of the stack )
+  
+  (W: .r1/x* .r1/x r2* ) 
+  LDZ .Rect/x ;get-addr JSR2 LDZ2
+ 
+  ( poop, i think i need to get r2's right side and check r1's left against r2's right ) 
+  (W: .r1/x* .r1/x .r2/x )
+  ( if r1's left side is greater than r2's left side )
+  GTH2k ?{ ( keep both operands from the GTH2 opcode )
+    
+    (W: .r1/x* .r1/x .r2/x )
+    ROT (pull r1's x position address to top of the stack )
+    
+    (W: .r1/x .r2/x .r1/x* )
+    STZ2 ( move ball position to  )
+    
+    (W: .r1/x )
+    POP2
+   
+    (W: -- )
+    (R: return-addr collision-dection-var )
+    STH2r 
+   
+    (W: collision-detection-var )
+    (R: return-addr )
+    #1000 
+
+    (W: collision-detction-var #1000 )
+    (R: return-addr )
+    ORA2
+
+    (W: collision-detction-var ( #1*** ) )
+    (R: return-addr )
+    STH2
+
+    (W: -- )
+    (R: return-addr collision-detction-var ( #1*** ) )
+
+    !&right 
+  }
+ 
+  ( if we get here, we need to clean up the stack )
+  (W: .r1/x* .r1/x .r2/x )
+  POP2 
+  (W: .r1/x* .r1/x )
+  POP2
+  (W: .r1/x* )
+  POP
+
+  &done
+    (W: -- )
+    (R: return-addr collision-detction-var ( #**** ) )
+    STH2r
+
+    (W: collision-detection-var ( #**** ) )
+    (R: return-addr ) 
+JPM2r
+
+@move-ball ( ball-zp -- )
   .base STZ
  
-  .base LDZ .Box/x .Box/horz-speed .Box/horz-dir ;push-box JSR2 
-  .base LDZ .Box/y .Box/vert-speed .Box/vert-dir ;push-box JSR2
+  .base LDZ .Ball/x .Ball/horz-speed .Ball/horz-dir ;push-ball JSR2 
+  .base LDZ .Ball/y .Ball/vert-speed .Ball/vert-dir ;push-ball JSR2
 
   !&left
 
   ( left )
   &left
-    .base LDZ .Box/x ;get-addr JSR2
+    .base LDZ .Ball/x ;get-addr JSR2
     ( dup this value for use later )
     DUP
     LDZ2 ( load the value from the address at the top of the stack )
     .ZeroSentinel LDZ2
-    ( if the box's left side is greater than 0x8000 ( i.e., less than 0 but wrapped around ) )
+    ( if the ball's left side is greater than 0x8000 ( i.e., less than 0 but wrapped around ) )
     LTH2 ?{
      
       #0000 ( push 0 onto the top of the stack ) 
-      ROT (pull the box's x position address to top of the stack ) 
-      STZ2 ( move box position back to 0 )
+      ROT (pull the ball's x position address to top of the stack ) 
+      STZ2 ( move ball position back to 0 )
       
-      .base LDZ .Box/horz-dir ;flip-speed JSR2 
+      .base LDZ .Ball/horz-dir ;flip-speed JSR2 
       
       !&right
     }
 
-  POP ( if we get here, then we didn't end up needing the dup'd .box/x addr, so we need to get rid of it )
+  POP ( if we get here, then we didn't end up needing the dup'd .ball/x addr, so we need to get rid of it )
 
   ( right )
   &right
-    .base LDZ .Box/x ;get-addr JSR2
+    .base LDZ .Ball/x ;get-addr JSR2
     ( dup this value for use later )
     DUP
     LDZ2 ( load the value from the address at the top of the stack )
-    .base LDZ .Box/w ;get-addr JSR2 LDZ2 ( load the box's width value )
-    ADD2 ( get the right side position of the box )
+    .base LDZ .Ball/w ;get-addr JSR2 LDZ2 ( load the ball's width value )
+    ADD2 ( get the right side position of the ball )
     .Screen/width DEI2 ( get the width of the screen ) 
-    ( if the box's right side is greater than the screen width )
+    ( if the ball's right side is greater than the screen width )
     LTH2 ?{
       
       .Screen/width DEI2 (get the width of the screen )
-      .base LDZ .Box/w ;get-addr JSR2 LDZ2 ( load the box's width value )
-      SUB2 ( subtract the box's width value from the screen's width to reposition the box fully on the screen )
+      .base LDZ .Ball/w ;get-addr JSR2 LDZ2 ( load the ball's width value )
+      SUB2 ( subtract the ball's width value from the screen's width to reposition the ball fully on the screen )
 
-      ROT (pull the box's x position address to top of the stack ) 
-      STZ2 ( store that position as the box's x position )
+      ROT (pull the ball's x position address to top of the stack ) 
+      STZ2 ( store that position as the ball's x position )
       
-      .base LDZ .Box/horz-dir ;flip-speed JSR2 
+      .base LDZ .Ball/horz-dir ;flip-speed JSR2 
      
       !&top 
     }
 
-  POP ( if we get here, then we didn't end up needing the dup'd .box/x addr, so we need to get rid of it )
+  POP ( if we get here, then we didn't end up needing the dup'd .ball/x addr, so we need to get rid of it )
 
   ( top )
   &top
-    .base LDZ .Box/y ;get-addr JSR2
+    .base LDZ .Ball/y ;get-addr JSR2
     ( dup this value for use later )
     DUP
     LDZ2 ( load the value from the address at the top of the stack )
     .ZeroSentinel LDZ2
-    ( if the box's top side is greater than 0x8000 ( i.e., less than 0 but wrapped around ) )
+    ( if the ball's top side is greater than 0x8000 ( i.e., less than 0 but wrapped around ) )
     LTH2 ?{
      
       #0000 ( push 0 onto the top of the stack ) 
-      ROT (pull the box's y position address to top of the stack ) 
-      STZ2 ( move box position back to 0 )
+      ROT (pull the ball's y position address to top of the stack ) 
+      STZ2 ( move ball position back to 0 )
       
-      .base LDZ .Box/vert-dir ;flip-speed JSR2 
+      .base LDZ .Ball/vert-dir ;flip-speed JSR2 
       
       !&bottom
     }
 
-  POP ( if we get here, then we didn't end up needing the dup'd .box/y addr, so we need to get rid of it )
+  POP ( if we get here, then we didn't end up needing the dup'd .ball/y addr, so we need to get rid of it )
 
   ( bottom )
   &bottom
-    .base LDZ .Box/y ;get-addr JSR2
+    .base LDZ .Ball/y ;get-addr JSR2
     ( dup this value for use later )
     DUP
     LDZ2 ( load the value from the address at the top of the stack )
-    .base LDZ .Box/h ;get-addr JSR2 LDZ2 ( load the box's height value )
-    ADD2 ( get the bottom side position of the box )
+    .base LDZ .Ball/h ;get-addr JSR2 LDZ2 ( load the ball's height value )
+    ADD2 ( get the bottom side position of the ball )
     .Screen/height DEI2 ( get the height of the screen ) 
-    ( if the box's bottom is greater than the screen height )
+    ( if the ball's bottom is greater than the screen height )
     LTH2 ?{
       
       .Screen/height DEI2 (get the height of the screen )
-      .base LDZ .Box/h ;get-addr JSR2 LDZ2 ( load the box's height value )
-      SUB2 ( subtract the box's height value from the screen's height to reposition the box fully on the screen )
+      .base LDZ .Ball/h ;get-addr JSR2 LDZ2 ( load the ball's height value )
+      SUB2 ( subtract the ball's height value from the screen's height to reposition the ball fully on the screen )
 
-      ROT (pull the box's y position address to top of the stack ) 
-      STZ2 ( store that position as the box's y position )
+      ROT (pull the ball's y position address to top of the stack ) 
+      STZ2 ( store that position as the ball's y position )
       
-      .base LDZ .Box/vert-dir ;flip-speed JSR2 
+      .base LDZ .Ball/vert-dir ;flip-speed JSR2 
      
       !&done 
     }
 
-  POP ( if we get here, then we didn't end up needing the dup'd .box/y addr, so we need to get rid of it )
+  POP ( if we get here, then we didn't end up needing the dup'd .ball/y addr, so we need to get rid of it )
 
   &done  
 JMP2r
@@ -204,39 +353,39 @@ JMP2r
     .base STZ
 
     ( flip speed the other way )
-    .base LDZ .dir LDZ ;get-addr JSR2 ( box's *-dir address )
-    DUP ( store a copy of the box's dir address for storing the new value later )
-    LDZ ( load the value at box's dir address )
+    .base LDZ .dir LDZ ;get-addr JSR2 ( ball's *-dir address )
+    DUP ( store a copy of the ball's dir address for storing the new value later )
+    LDZ ( load the value at ball's dir address )
     #00 EQU ?&flip01
       #00 !&store-dir ( push a literal 0 onto the stack and store it )
     &flip01 
       #01 ( push a literal 1 onto the stack )
     &store-dir
-      SWP ( move the address of box's dir to the top of the stack )
+      SWP ( move the address of ball's dir to the top of the stack )
       STZ
 
 JMP2r
 
-@push-box ( base-addr coord-offset speed-offset dir-offset -- )
+@push-ball ( base-addr coord-offset speed-offset dir-offset -- )
   .dir STZ
   .speed STZ
   .coord STZ
   .base STZ
 
-  .base LDZ .coord LDZ ;get-addr JSR2 ( box's x or y position address )
+  .base LDZ .coord LDZ ;get-addr JSR2 ( ball's x or y position address )
   DUP ( save a copy for later when you want to write the new position )
   LDZ2 ( load the value from the address of the current position at the top of the stack )
-  .base LDZ .speed LDZ ;get-addr JSR2 LDZ2 ( get the box's speed value )
+  .base LDZ .speed LDZ ;get-addr JSR2 LDZ2 ( get the ball's speed value )
   
-  .base LDZ .dir LDZ ;get-addr JSR2 LDZ ( get the box's dir value )
-  #00 EQU ?&sum ( if box's dir value == 0, then we add, else we subtract )
+  .base LDZ .dir LDZ ;get-addr JSR2 LDZ ( get the ball's dir value )
+  #00 EQU ?&sum ( if ball's dir value == 0, then we add, else we subtract )
     SUB2 !&store-speed 
   &sum 
     ADD2 
    
   &store-speed
-    ROT ( pull the box's x position address to the top of the stack )
-    STZ2 ( store that new x position back in the box object )
+    ROT ( pull the ball's x position address to the top of the stack )
+    STZ2 ( store that new x position back in the ball object )
  
 JMP2r
 
@@ -249,31 +398,3 @@ JMP2r
 	ff ( XXXXXXXX -> 1111 1111 )
 	7e ( .XXXXXX. -> 0111 1110 )
 	3c ( ..XXXX.. -> 0011 1100 )
-
-@wall-sprite-8
-	ff ( XXXXXXXX -> 1111 1111 )
-	81 ( X......X -> 1000 0001 )
-	81 ( X......X -> 1000 0001 )
-	81 ( X......X -> 1000 0001 )
-	81 ( X......X -> 1000 0001 )
-	81 ( X......X -> 1000 0001 )
-	81 ( X......X -> 1000 0001 )
-	81 ( X......X -> 1000 0001 )
-
-@wall-sprite-16
-	ff ( XXXXXXXX -> 1111 1111 )
-	81 ( X......X -> 1000 0001 )
-	81 ( X......X -> 1000 0001 )
-	81 ( X......X -> 1000 0001 )
-	81 ( X......X -> 1000 0001 )
-	81 ( X......X -> 1000 0001 )
-	81 ( X......X -> 1000 0001 )
-	81 ( X......X -> 1000 0001 )
-	81 ( X......X -> 1000 0001 )
-	81 ( X......X -> 1000 0001 )
-	81 ( X......X -> 1000 0001 )
-	81 ( X......X -> 1000 0001 )
-	81 ( X......X -> 1000 0001 )
-	81 ( X......X -> 1000 0001 )
-	81 ( X......X -> 1000 0001 )
-	81 ( X......X -> 1000 0001 )
