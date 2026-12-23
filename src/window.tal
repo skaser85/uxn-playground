@@ -8,9 +8,11 @@
   @Ball  &x $2 &y $2 &w $2 &h $2 &color $1 &horz-speed $2 &horz-dir $1 &vert-speed $2 &vert-dir $1
 
 |0000
+  ( object instances ) 
   @ball  &x $2 &y $2 &w $2 &h $2 &color $1 &horz-speed $2 &horz-dir $1 &vert-speed $2 &vert-dir $1
   @wall1  &x $2 &y $2 &w $2 &h $2 &color $1
-
+  
+  ( scratch vars )
   @base $1
   @dir  $1
   @speed $1
@@ -20,18 +22,25 @@
   @color_off $1
   @r1 $1
   @r2 $1
-  
-  @PastLeftSideOfScreenSentinel $2
   @CollisionBitMask $2
-
+  @dir-offset $1
+  
+  ( sentinel (const) values )
+  @PastLeftSideOfScreenSentinel $2
+  
   @NoCollisionSentinel $2
-  @TRBCollisionSentinel $2
-  @RBLCollisionSentinel $2
-  @TRLCollisionSentinel $2
-  @TBLCollisionSentinel $2
-  @TRBLCollisionSentinel $2
-  @TestCollisionSentinel $2
-
+  
+  @TBLCollisionSentinel $2  ( left-side collision )
+  @TRBCollisionSentinel $2  ( right-side collision )
+  @RBLCollisionSentinel $2  ( top-side collision )
+  @TRLCollisionSentinel $2  ( bottom-side collision )
+  @TRBLCollisionSentinel $2 ( inside )
+  
+  ( const bit masks )
+  @LeftSideCollisionBitMask
+  @RightSideCollisionBitMask
+  @TopSideCollisionBitMask
+  @BottomSideCollisionBitMask
 
 |0100
 	( set 4-color RGB palette )
@@ -39,14 +48,19 @@
 	#f0b5 .System/g DEO2
 	#f092 .System/b DEO2
 
-  #8000 .PastLeftSideOfScreenSentinel STZ2 
+  #8000 .PastLeftSideOfScreenSentinel STZ2
+
   #0000 .NoCollisionSentinel STZ2
   #0111 .TRBCollisionSentinel STZ2
   #1110 .RBLCollisionSentinel STZ2
   #1011 .TRLCollisionSentinel STZ2
   #1101 .TBLCollisionSentinel STZ2
   #1111 .TRBLCollisionSentinel STZ2
-  #1000 .TestCollisionSentinel STZ2
+
+  #0001 .TopSideCollisionBitMask STZ2
+  #0010 .RightSideCollisionBitMask STZ2
+  #0100 .BottomSideCollisionBitMask STZ2
+  #1000 .LeftSideCollisionBitMask STZ2
 
   ( #0028 .ball/x STZ2 )
   #0028 .ball/y STZ2
@@ -74,29 +88,79 @@
 BRK
 
 @on-frame ( -> )
+  ( W: -- )
+  ( R: -- )
   ( everything here runs 60 times per second )
   ;clear-screen JSR2
 
+  ( W: -- )
+  ( R: -- )
   .wall1 ;draw-rect JSR2
 
+  ( W: -- )
+  ( R: -- )
   .Ball/color .Ball/y .Ball/x ;ball-sprite .ball ;draw-sprite JSR2
 
-  
+  ( W: -- )
+  ( R: -- )
   .ball .wall1 ;check-collision-rect-rect JSR2
-  .CollisionBitMask STZ2
 
-  .CollisionBitMask LDZ2 .TestCollisionSentinel LDZ2 EQU2 ?{
-    .ball/color LDZ
-    #02 NEQ ?{
-      #03 .ball/color STZ
-      !&move
+  ( W: -- )
+  ( R: -- )
+  ( this triggers if a collsion happened )
+  .CollisionBitMask LDZ2 .NoCollisionSentinel LDZ2 EQU2k ?{
+    ( W: .CollisionBitMask .NoCollisionSentinel )
+    ( R: -- )
+    POP2
+
+    ( W: .CollisionBitMask )
+    ( R: -- )
+    ( this triggers if a left collsion did NOT happen )
+    .TBLCollisionSentinel LDZ2 EQU2k ?{
+      ( W: .CollisionBitMask .TBLCollisionSentinel )
+      ( R: -- )
+      POP2
+
+      ( W: .CollisionBitMask )
+      ( R: -- )
+      ( this triggers if a right collision did NOT happen )
+      .TRBCollisionSentinel LDZ2 EQU2k ?{
+        ( W: .CollisionBitMask .TRBCollisionBitMask )
+        ( R: -- )
+        POP2
+      }
+
+      ( W: .CollisionBitMask .TRBCollisionBitMask )
+      ( R: -- )
+      POP2
+
+      ( W: .CollisionBitMask )
+      ( R: -- )
+      POP2
+
+      ( W: -- )
+      ( R: -- )
+      .ball .wall1 ;handle-right-collision JSR2 
     }
-    #02 .ball/color STZ
+    
+    ( W: .CollisionBitmask .TBLCollisionSentinel )
+    ( R: -- )
+    POP2
+    
+    ( W: .CollisionBitMask )
+    ( R: -- )
+    POP2
+
+    ( W: -- )
+    ( R: -- )
+    .ball .wall1 ;handle-left-collision JSR2
   }
+
+  ( this runs if no collsion happened )
   
-  &move
-    .ball ;move-ball JSR2
-  
+
+  @move-object
+    .ball LDZ ;move-ball JSR2   
 BRK
 
 @clear-screen ( -> )
@@ -194,103 +258,289 @@ JMP2r
   #1101 top/bottom/left         ( flip horz dir )
   #1111 top/right/bottom/left   ( totally inside - nuclear explosion )
 )
-@check-collision-rect-rect ( r1 r2 -- collided-orientation-2 )
+@check-collision-rect-rect ( r1 r2 -- )
   ( W: r1* r2* )
   ( R: return-addr )
-  #0000 STH2 ( store the variable for collecting collision detections on the return stack )
+  #0000 .CollisionBitMask STZ2 ( store the variable for collecting collision detections on the return stack )
+  
+  ;check-collision-rect-rect-left JSR2
+  ;check-collision-rect-rect-right JSR2
+  ;check-collision-rect-rect-bottom JSR2
+  ;check-collision-rect-rect-top JSR2
 
+JMP2r
+
+@check-collision-rect-rect-left ( r1 r2 -- )
   ( W: r1* r2* )
-  ( R: return-addr collision-detction-var )
+  ( R: return-addr )
   .r2 STZ
   
   ( W: r1* )
-  ( R: return-addr collision-detction-var )
+  ( R: return-addr )
   .r1 STZ
 
   ( W: -- )
-  ( R: return-addr collision-detction-var )
-  .r1 LDZ .Rect/x ;get-addr JSR2
+  ( R: return-addr )
+  .r1 LDZ .Rect/x ;get-addr JSR2 LDZ2
   
-  ( W: .r1/x* )
-  ( R: return-addr collision-detction-var )
-  DUP ( dup this value for use later )
-  
-  ( W: .r1/x* .r1/x* )
-  ( R: return-addr collision-detction-var )
-  LDZ2 ( load the value from the address at the top of the stack )
- 
-  ( W: .r1/x* .r1/x )
-  ( R: return-addr collision-detction-var )
+  ( W: .r1/x )
+  ( R: return-addr )
   .r2 LDZ .Rect/x ;get-addr JSR2 LDZ2
   
-  ( W: .r1/x* .r1/x .r2/x )
-  ( R: return-addr collision-detction-var )
-  .r2 STZ2 .Rect/w ;get-addr JSR2 LDZ2
+  ( W: .r1/x .r2/x )
+  ( R: return-addr )
+  .r2 LDZ .Rect/w ;get-addr JSR2 LDZ2
 
-  ( W: .r1/x* .r1/x .r2/x .r2/w )
-  ( R: return-addr collision-detction-var )
+  ( W: .r1/x .r2/x .r2/w )
+  ( R: return-addr )
   ADD2
 
-  ( W: .r1/x* .r1/x .r2/right )
-  ( R: return-addr collision-detction-var )
+  ( W: .r1/x .r2/right )
+  ( R: return-addr )
   ( if r1's left side is less than r2's right side )
-  ( need to invert the operation to get ?{ to activate on true )
-  GTH2k ?{ ( keep both operands from the LTH2 opcode )
-    ( TODO: only reset r1 when a valid collision happens, not when only this one check is true ) 
-    ( W: .r1/x* .r1/x .r2/right )
-    ( R: return-addr collision-detction-var )
-    NIP2 ( purge the .r1/x at the second spot on the stack )
-    
-    ( W: .r1/x* .r2/right )
-    ( R: return-addr collision-detction-var )
-    ROT ( move the .r1/x* to the top of the stack )
-    
-    ( W: .r2/right .r1/x* )
-    ( R: return-addr collision-detction-var )
-    STZ2 ( move ball position to .r2/right )
-    ( end r1 reset code )
-    
-    ( TODO: check the stack annotations from here once the valid collision check is in place )
+  ( need to invert the operation to get ?{ to activate on false )
+  GTH2 ?{ ( keep both operands from the LTH2 opcode )
     ( W: -- )
-    ( R: return-addr collision-dection-var )
-    STH2r ( pop the collision-detction-var from the Return stack and push it onto the Working stack )
-   
-    ( W: collision-detection-var )
     ( R: return-addr )
-    #1000 ( push the left-side-collided bit value onto the stack )
+    .CollisionBitMask LDZ2
+   
+    ( W: .CollisionBitMask )
+    ( R: return-addr )
+    .LeftSideCollisionBitMask LDZ2
 
-    ( W: collision-detction-var #1000 )
+    ( W: .CollisionBitMask .LSCBM )
     ( R: return-addr )
     ORA2 ( bitwise or left-side-collied into collision-detction-var )
 
-    ( W: collision-detction-var ( #1*** ) )
+    ( W: .CollisionBitMask ( #1*** ) )
     ( R: return-addr )
-    STH2 ( pop the collision-detection-var from the Working stack and push it onto the Return stack )
+    .CollisionBitMask STZ2
 
     ( W: -- )
-    ( R: return-addr collision-detction-var ( #1*** ) )
+    ( R: return-addr )
 
     !&done 
   }
  
   ( if we get here, we need to clean up the stack )
-  ( W: .r1/x* .r1/x .r2/right )
-  ( R: return-addr collision-detction-var )
+  ( W: .r1/x .r2/right )
+  ( R: return-addr )
   POP2 
-  ( W: .r1/x* .r1/x )
-  ( R: return-addr collision-detction-var )
+  ( W: .r1/x )
+  ( R: return-addr )
   POP2
-  ( W: .r1/x* )
-  ( R: return-addr collision-detction-var )
-  POP
+
+  ( W: -- )
+  ( R: return-addr )
 
   &done
     ( W: -- )
-    ( R: return-addr collision-detction-var ( #**** ) )
-    STH2r ( pop the collision-detction-var from the Return stack and push it onto the Working stack )
+    ( R: return-addr )
+JMP2r
 
-    ( W: collision-detection-var ( #**** ) )
-    ( R: return-addr ) 
+@check-collision-rect-rect-right ( r1 r2 -- )
+  ( W: r1* r2* )
+  ( R: return-addr )
+  .r2 STZ
+  
+  ( W: r1* )
+  ( R: return-addr )
+  .r1 STZ
+
+  ( W: -- )
+  ( R: return-addr )
+  .r1 LDZ .Rect/x ;get-addr JSR2 LDZ2
+  
+  ( W: .r1/x )
+  ( R: return-addr )
+  .r1 LDZ .Rect/w ;get-addr JSR2 LDZ
+
+
+  ( W: .r1/x .r1/w )
+  ( R: return-addr )
+  ADD2
+
+  ( W: .r1/right )
+  ( R: return-addr )
+  .r2 LDZ .Rect/x ;get-addr JSR2 LDZ2
+  
+  ( W: .r1/right .r2/x )
+  ( R: return-addr )
+  ( if r1's right side is less than r2's left side )
+  ( need to invert the operation to get ?{ to activate on false )
+  GTH2 ?{ ( keep both operands from the LTH2 opcode )
+    ( W: -- )
+    ( R: return-addr )
+    .CollisionBitMask LDZ2
+   
+    ( W: .CollisionBitMask )
+    ( R: return-addr )
+    .RightSideCollisionBitMask LDZ2
+
+    ( W: .CollisionBitMask .RSCBM )
+    ( R: return-addr )
+    ORA2 ( bitwise or left-side-collied into collision-detction-var )
+
+    ( W: .CollisionBitMask ( #**1* ) )
+    ( R: return-addr )
+    .CollisionBitMask STZ2
+
+    ( W: -- )
+    ( R: return-addr )
+
+    !&done 
+  }
+ 
+  ( if we get here, we need to clean up the stack )
+  ( W: .r1/right .r2/x )
+  ( R: return-addr )
+  POP2 
+  ( W: .r1/right )
+  ( R: return-addr )
+  POP2
+
+  ( W: -- )
+  ( R: return-addr )
+
+  &done
+    ( W: -- )
+    ( R: return-addr )
+JMP2r
+
+@check-collision-rect-rect-bottom ( r1 r2 -- )
+  ( W: r1* r2* )
+  ( R: return-addr )
+  .r2 STZ
+  
+  ( W: r1* )
+  ( R: return-addr )
+  .r1 STZ
+
+  ( W: -- )
+  ( R: return-addr )
+  .r1 LDZ .Rect/y ;get-addr JSR2 LDZ2
+  
+  ( W: .r1/y )
+  ( R: return-addr )
+  .r2 LDZ .Rect/y ;get-addr JSR2 LDZ2
+  
+  ( W: .r1/y .r2/y )
+  ( R: return-addr )
+  .r2 LDZ .Rect/h ;get-addr JSR2 LDZ2
+
+  ( W: .r1/y .r2/y .r2/h )
+  ( R: return-addr )
+  ADD2
+
+  ( W: .r1/y .r2/bottom )
+  ( R: return-addr )
+  ( if r1's top side is less than r2's bottom side )
+  ( need to invert the operation to get ?{ to activate on false )
+  GTH2 ?{ ( keep both operands from the LTH2 opcode )
+    ( W: -- )
+    ( R: return-addr )
+    .CollisionBitMask LDZ2
+   
+    ( W: .CollisionBitMask )
+    ( R: return-addr )
+    .BottomSideCollisionBitMask LDZ2
+
+    ( W: .CollisionBitMask .LSCBM )
+    ( R: return-addr )
+    ORA2 ( bitwise or left-side-collied into collision-detction-var )
+
+    ( W: .CollisionBitMask ( #*1** ) )
+    ( R: return-addr )
+    .CollisionBitMask STZ2
+
+    ( W: -- )
+    ( R: return-addr )
+
+    !&done 
+  }
+ 
+  ( if we get here, we need to clean up the stack )
+  ( W: .r1/y .r2/bottom )
+  ( R: return-addr )
+  POP2 
+  ( W: .r1/y )
+  ( R: return-addr )
+  POP2
+
+  ( W: -- )
+  ( R: return-addr )
+
+  &done
+    ( W: -- )
+    ( R: return-addr )
+JMP2r
+
+@check-collision-rect-rect-top ( r1 r2 -- )
+  ( W: r1* r2* )
+  ( R: return-addr )
+  .r2 STZ
+  
+  ( W: r1* )
+  ( R: return-addr )
+  .r1 STZ
+
+  ( W: -- )
+  ( R: return-addr )
+  .r1 LDZ .Rect/y ;get-addr JSR2 LDZ2
+  
+  ( W: .r1/y )
+  ( R: return-addr )
+  .r1 LDZ .Rect/h ;get-addr JSR2 LDZ
+
+  ( W: .r1/y .r1/h )
+  ( R: return-addr )
+  ADD2
+
+  ( W: .r1/bottom )
+  ( R: return-addr )
+  .r2 LDZ .Rect/y ;get-addr JSR2 LDZ2
+  
+  ( W: .r1/bottom .r2/y )
+  ( R: return-addr )
+  ( if r1's bottom side is less than r2's top side )
+  ( need to invert the operation to get ?{ to activate on false )
+  GTH2 ?{ ( keep both operands from the LTH2 opcode )
+    ( W: -- )
+    ( R: return-addr )
+    .CollisionBitMask LDZ2
+   
+    ( W: .CollisionBitMask )
+    ( R: return-addr )
+    .TopSideCollisionBitMask LDZ2
+
+    ( W: .CollisionBitMask .RSCBM )
+    ( R: return-addr )
+    ORA2 ( bitwise or left-side-collied into collision-detction-var )
+
+    ( W: .CollisionBitMask ( #***1 ) )
+    ( R: return-addr )
+    .CollisionBitMask STZ2
+
+    ( W: -- )
+    ( R: return-addr )
+
+    !&done 
+  }
+ 
+  ( if we get here, we need to clean up the stack )
+  ( W: .r1/top .r2/y )
+  ( R: return-addr )
+  POP2 
+  ( W: .r1/top )
+  ( R: return-addr )
+  POP2
+
+  ( W: -- )
+  ( R: return-addr )
+
+  &done
+    ( W: -- )
+    ( R: return-addr )
 JMP2r
 
 @move-ball ( ball-zp -- )
@@ -438,6 +688,65 @@ JMP2r
     STZ2 ( store that new x position back in the ball object )
  
 JMP2r
+
+@handle-left-collision ( r1 r2 -- )
+  ( W: -- )
+  ( R: return-addr )
+  .r2 STZ
+
+  ( W: r1 )
+  ( R: return-addr )
+  .r1 STZ
+
+  ( W: -- )
+  ( R: return-addr )
+  .r2 LDZ .Rect/x ;get-addr JSR2
+
+  ( W: .r2/x )
+  .r2 LDZ .Rect/w ;get-addr JSR2
+
+  ( W: .r2/x .r2/w )
+  ( R: -- )
+  ADD2
+
+  ( W: .r2/right )
+  ( R: -- )
+  .r1 LDZ .Rect/x ;get-addr JSR2 
+  STZ2 
+  
+  ( W: -- )
+  ( R: -- )
+  .r1 LDZ .Ball/horz-dir ;flip-speed JSR2
+
+
+@handle-right-collision ( r1 r2 -- )
+  ( W: -- )
+  ( R: return-addr )
+  .r2 STZ
+
+  ( W: r1 )
+  ( R: return-addr )
+  .r1 STZ
+
+  ( W: -- )
+  ( R: return-addr )
+  .r2 LDZ .Rect/x ;get-addr JSR2
+
+  ( W: .r2/x )
+  ( R: -- )
+  .r1 LDZ .Rect/w ;get-addr JSR2
+  
+  ( W: .r2/x .r1/w )
+  ( R: -- )
+  SUB2
+
+  ( W: r2-left-minus-r1-width )
+  ( R: -- )
+  .r1 LDZ .Rect/x ;get-addr JSR2 STZ2 
+  
+  ( W: -- )
+  ( R: -- )
+  .r1 LDZ .Ball/horz-dir ;flip-speed JSR2
 
 @ball-sprite
 	3c ( ..XXXX.. -> 0011 1100 )
