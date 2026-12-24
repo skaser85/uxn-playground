@@ -10,7 +10,11 @@
 |0000
   ( object instances ) 
   @ball  &x $2 &y $2 &w $2 &h $2 &color $1 &horz-speed $2 &horz-dir $1 &vert-speed $2 &vert-dir $1
+  
+  @walls-start
   @wall1  &x $2 &y $2 &w $2 &h $2 &color $1
+  @wall2  &x $2 &y $2 &w $2 &h $2 &color $1
+  @walls-end
   
   ( scratch vars )
   @base $1
@@ -22,25 +26,13 @@
   @color_off $1
   @r1 $1
   @r2 $1
-  @CollisionBitMask $2
-  @dir-offset $1
+  @least-overlap-amount $2
+  @overlap-axis $1
+  @collision-side $1
   
   ( sentinel (const) values )
   @PastLeftSideOfScreenSentinel $2
-  
-  @NoCollisionSentinel $2
-  
-  @TBLCollisionSentinel $2  ( left-side collision )
-  @TRBCollisionSentinel $2  ( right-side collision )
-  @RBLCollisionSentinel $2  ( top-side collision )
-  @TRLCollisionSentinel $2  ( bottom-side collision )
-  @TRBLCollisionSentinel $2 ( inside )
-  
-  ( const bit masks )
-  @LeftSideCollisionBitMask
-  @RightSideCollisionBitMask
-  @TopSideCollisionBitMask
-  @BottomSideCollisionBitMask
+
 
 |0100
 	( set 4-color RGB palette )
@@ -50,28 +42,15 @@
 
   #8000 .PastLeftSideOfScreenSentinel STZ2
 
-  #0000 .NoCollisionSentinel STZ2
-  #0111 .TRBCollisionSentinel STZ2
-  #1110 .RBLCollisionSentinel STZ2
-  #1011 .TRLCollisionSentinel STZ2
-  #1101 .TBLCollisionSentinel STZ2
-  #1111 .TRBLCollisionSentinel STZ2
-
-  #0001 .TopSideCollisionBitMask STZ2
-  #0010 .RightSideCollisionBitMask STZ2
-  #0100 .BottomSideCollisionBitMask STZ2
-  #1000 .LeftSideCollisionBitMask STZ2
-
-  ( #0028 .ball/x STZ2 )
   #0028 .ball/y STZ2
   #000a .ball/w STZ2
-  ( testing only )
-  .Screen/width DEI2 #0002 DIV2 .ball/x STZ2  
+  .Screen/width DEI2 #0002 DIV2 
+        .ball/x STZ2  
   #000a .ball/h STZ2
   #02   .ball/color STZ
-  #0003 .ball/horz-speed STZ2
+  #0005 .ball/horz-speed STZ2
   #00   .ball/horz-dir STZ
-  #0003 .ball/vert-speed STZ2
+  #000a .ball/vert-speed STZ2
   #00   .ball/vert-dir STZ
 
   #001e .wall1/w STZ2 ( 30 )
@@ -83,6 +62,13 @@
   .wall1/y STZ2
   #01   .wall1/color STZ
 
+  .Screen/width DEI2 DUP2 #0003 DIV2 SUB2
+        .wall2/x STZ2
+  #0000 .wall2/y STZ2
+  #001e .wall2/w STZ2 ( 30 )
+  #00c8 .wall2/h STZ2 ( 200 )
+  #01   .wall2/color STZ
+  
   ;on-frame .Screen/vector DEO2
  
 BRK
@@ -99,68 +85,31 @@ BRK
 
   ( W: -- )
   ( R: -- )
+  .wall2 ;draw-rect JSR2
+
+  ( W: -- )
+  ( R: -- )
   .Ball/color .Ball/y .Ball/x ;ball-sprite .ball ;draw-sprite JSR2
 
   ( W: -- )
   ( R: -- )
   .ball .wall1 ;check-collision-rect-rect JSR2
+  
+  ( W: -- )
+  ( R: -- )
+  .least-overlap-amount LDZ2 #ffff EQU2 ?{ .ball ;handle-collision JSR2 !&done }
 
   ( W: -- )
   ( R: -- )
-  ( this triggers if a collsion happened )
-  .CollisionBitMask LDZ2 .NoCollisionSentinel LDZ2 EQU2k ?{
-    ( W: .CollisionBitMask .NoCollisionSentinel )
-    ( R: -- )
-    POP2
+  .ball .wall2 ;check-collision-rect-rect JSR2
 
-    ( W: .CollisionBitMask )
-    ( R: -- )
-    ( this triggers if a left collsion did NOT happen )
-    .TBLCollisionSentinel LDZ2 EQU2k ?{
-      ( W: .CollisionBitMask .TBLCollisionSentinel )
-      ( R: -- )
-      POP2
+  ( W: -- )
+  ( R: -- )
+  .least-overlap-amount LDZ2 #ffff EQU2 ?{ .ball ;handle-collision JSR2 !&done }
 
-      ( W: .CollisionBitMask )
-      ( R: -- )
-      ( this triggers if a right collision did NOT happen )
-      .TRBCollisionSentinel LDZ2 EQU2k ?{
-        ( W: .CollisionBitMask .TRBCollisionBitMask )
-        ( R: -- )
-        POP2
-      }
+  &done
+    .ball ;move-ball JSR2
 
-      ( W: .CollisionBitMask .TRBCollisionBitMask )
-      ( R: -- )
-      POP2
-
-      ( W: .CollisionBitMask )
-      ( R: -- )
-      POP2
-
-      ( W: -- )
-      ( R: -- )
-      .ball .wall1 ;handle-right-collision JSR2 
-    }
-    
-    ( W: .CollisionBitmask .TBLCollisionSentinel )
-    ( R: -- )
-    POP2
-    
-    ( W: .CollisionBitMask )
-    ( R: -- )
-    POP2
-
-    ( W: -- )
-    ( R: -- )
-    .ball .wall1 ;handle-left-collision JSR2
-  }
-
-  ( this runs if no collsion happened )
-  
-
-  @move-object
-    .ball LDZ ;move-ball JSR2   
 BRK
 
 @clear-screen ( -> )
@@ -171,6 +120,10 @@ JMP2r
 
 @get-addr ( base offset - field-addr )
   ADD
+JMP2r
+
+@push-field-value ( obj-base-addr field-offset-value -- field-value )
+  ;get-addr JSR2 LDZ2
 JMP2r
 
 @draw-sprite ( color-offset1 y-offset2 x-offset2 sprite2* base1 -- )
@@ -238,309 +191,328 @@ JMP2r
 	POP2 POP2
 JMP2r
 
-( 
- on return, top of stack will be 
-  #0000 no collision
-  #0001 top collision only      ( do nothing )
-  #0010 right collision only    ( do nothing )
-  #0100 bottom collision only   ( do nothing )
-  #1000 left collison only      ( do nothing )
-  ( we're assuming that no rotation is happening ) 
-  #0011 top/right collision     ( should be impossible with rectangles )
-  #0101 top/bottom collision    ( should be impossible with rectangles )
-  #1001 top/left collision      ( should be impossible with rectangles )
-  #0110 right/bottom collision  ( should be impossible with rectangles )
-  #1010 right/left collision    ( should be impossible with rectangles )
-  #1100 bottom/left collision   ( should be impossible with rectangles )
-  #0111 top/right/bottom        ( flip horz dir )
-  #1110 right/bottom/left       ( flip vert dir )
-  #1011 top/right/left          ( flip vert dir ) 
-  #1101 top/bottom/left         ( flip horz dir )
-  #1111 top/right/bottom/left   ( totally inside - nuclear explosion )
-)
-@check-collision-rect-rect ( r1 r2 -- )
-  ( W: r1* r2* )
-  ( R: return-addr )
-  #0000 .CollisionBitMask STZ2 ( store the variable for collecting collision detections on the return stack )
-  
-  ;check-collision-rect-rect-left JSR2
-  ;check-collision-rect-rect-right JSR2
-  ;check-collision-rect-rect-bottom JSR2
-  ;check-collision-rect-rect-top JSR2
+@handle-collision ( r1* -- )
+  ( W: r1* )
+  ( R: return-addr* )
+  .r1 STZ
+
+  #00 .collision-side LDZ NEQ ?{ .least-overlap-amount LDZ2 .r1 LDZ .Ball/x ;push-field-value JSR2 ADD2 }
+  #01 .collision-side LDZ NEQ ?{ .least-overlap-amount LDZ2 .r1 LDZ .Ball/x ;push-field-value JSR2 SUB2 }
+  #02 .collision-side LDZ NEQ ?{ .least-overlap-amount LDZ2 .r1 LDZ .Ball/y ;push-field-value JSR2 ADD2 }
+  #03 .collision-side LDZ NEQ ?{ .least-overlap-amount LDZ2 .r1 LDZ .Ball/y ;push-field-value JSR2 SUB2 }
+
+  ( W: -- )
+  ( R: -- )
+  #01 .overlap-axis LDZ EQU ?{
+    .r1 LDZ .Ball/horz-dir ;flip-speed JSR2
+    !&done
+  }
+
+  .r1 LDZ .Ball/vert-dir ;flip-speed JSR2
+
+  &done
 
 JMP2r
 
-@check-collision-rect-rect-left ( r1 r2 -- )
+@check-collision-rect-rect ( r1* r2* --  )
   ( W: r1* r2* )
-  ( R: return-addr )
+  ( R: return-addr* )
   .r2 STZ
-  
+
   ( W: r1* )
-  ( R: return-addr )
+  ( R: return-addr* )
   .r1 STZ
 
   ( W: -- )
-  ( R: return-addr )
-  .r1 LDZ .Rect/x ;get-addr JSR2 LDZ2
+  ( R: return-addr* )
+  #ffff .least-overlap-amount STZ2
   
-  ( W: .r1/x )
-  ( R: return-addr )
-  .r2 LDZ .Rect/x ;get-addr JSR2 LDZ2
-  
-  ( W: .r1/x .r2/x )
-  ( R: return-addr )
-  .r2 LDZ .Rect/w ;get-addr JSR2 LDZ2
-
-  ( W: .r1/x .r2/x .r2/w )
-  ( R: return-addr )
-  ADD2
-
-  ( W: .r1/x .r2/right )
-  ( R: return-addr )
-  ( if r1's left side is less than r2's right side )
-  ( need to invert the operation to get ?{ to activate on false )
-  GTH2 ?{ ( keep both operands from the LTH2 opcode )
-    ( W: -- )
-    ( R: return-addr )
-    .CollisionBitMask LDZ2
-   
-    ( W: .CollisionBitMask )
-    ( R: return-addr )
-    .LeftSideCollisionBitMask LDZ2
-
-    ( W: .CollisionBitMask .LSCBM )
-    ( R: return-addr )
-    ORA2 ( bitwise or left-side-collied into collision-detction-var )
-
-    ( W: .CollisionBitMask ( #1*** ) )
-    ( R: return-addr )
-    .CollisionBitMask STZ2
-
-    ( W: -- )
-    ( R: return-addr )
-
-    !&done 
-  }
- 
-  ( if we get here, we need to clean up the stack )
-  ( W: .r1/x .r2/right )
-  ( R: return-addr )
-  POP2 
-  ( W: .r1/x )
-  ( R: return-addr )
-  POP2
+  ( W: -- )
+  ( R: return-addr* )
+  #00 .overlap-axis STZ
 
   ( W: -- )
-  ( R: return-addr )
+  ( R: return-addr* )
+  #00 .collision-side
+
+  ( W: -- )
+  ( R: return-addr* )
+  .r1 LDZ .r2 LDZ ;overlap-check-left JSR2 
+
+  ( W: left-side-value right-side-value overlap-occurred )
+  ( R: return-addr* )
+  #00 EQU ?&cleanup
+  
+  ( W: left-side-value right-side-value )
+  ( R: return-addr* )
+  ;check-overlap-amount JSR2
+
+  ( W: least-overlap-amount-got-changed )
+  ( R: return-addr* )
+  POP ( just remove this value since we set .overlap-axis by default to #00, which means we want a horz-dir flip )
+      ( we also set .collision-side to $00 by default, which means that the left side collided )
+  
+  ( W: -- )
+  ( R: return-addr* )
+  .r1 LDZ .r2 LDZ ;overlap-check-right JSR2
+  
+  ( W: left-side-value right-side-value overlap-occurred )
+  ( R: return-addr* )
+  #00 EQU ?&cleanup
+  
+  ( W: left-side-value right-side-value )
+  ( R: return-addr* )
+  ;check-overlap-amount JSR2
+  
+  ( W: least-overlap-amount-got-changed )
+  ( R: return-addr* )
+  #00 EQU ?{
+    #01 .collision-side STZ
+  }
+  
+  ( W: -- )
+  ( R: return-addr* )
+  .r1 LDZ .r2 LDZ ;overlap-check-bottom JSR2
+  
+  ( W: left-side-value right-side-value overlap-occurred )
+  ( R: return-addr* )
+  #00 EQU ?&cleanup
+  
+  ( W: left-side-value right-side-value )
+  ( R: return-addr* )
+  ;check-overlap-amount JSR2
+  
+  ( W: least-overlap-amount-got-changed )
+  ( R: return-addr* )
+  #00 EQU ?{
+    #01 .overlap-axis STZ
+    #02 .collision-side STZ
+  }
+
+  ( W: -- )
+  ( R: return-addr* )
+  .r1 LDZ .r2 LDZ ;overlap-check-top JSR2
+  
+  ( W: left-side-value right-side-value overlap-occurred )
+  ( R: return-addr* )
+  #00 EQU ?&cleanup
+  
+  ( W: left-side-value right-side-value )
+  ( R: return-addr* )
+  ;check-overlap-amount JSR2
+
+  ( W: least-overlap-amount-got-changed )
+  ( R: return-addr* )
+  #00 EQU ?{
+    #01 .overlap-axis STZ
+    #03 .collision-side STZ
+  }
+
+  !&done
+
+  &cleanup
+    ( W: left-side-value right-side-value )
+    ( R: return-addr* )
+    POP2
+
+    ( W: left-side-value )
+    ( R: return-addr* )
+    POP2
+
+    ( W: -- )
+    ( R: return-addr* )
+    #ffff .least-overlap-amount STZ2
 
   &done
     ( W: -- )
-    ( R: return-addr )
+    ( R: return-addr* )
+
 JMP2r
 
-@check-collision-rect-rect-right ( r1 r2 -- )
+@check-overlap-amount ( left-side-value right-side-value -- bool )
+  ( W: lsv rsv )
+  ( R: return-addr* )
+  SUB2
+
+  ( W: overlap-amount )
+  ( R: return-addr* )
+  .least-overlap-amount LDZ2 GTH2k ?{
+    ( W: overlap-amount .least-overlap-amount )
+    ( R: return-addr* )
+    POP2 ( don't need the old .least-overlap-amount value anymore, now we need the address of that var )
+
+    ( W: overlap-amount )
+    ( R: return-addr* )
+    .least-overlap-amount
+
+    ( W: overlap-amount .least-overlap-amount* )
+    STZ2 
+
+    ( W: -- )
+    ( R: return-addr* )
+    #01 ( return that this overlap is the least...so far )
+    
+    ( W: bool )
+    ( R: return-addr* )
+    !&done
+  }
+
+  ( W: overlap-amount .least-overlap-amount )
+  ( R: return-addr* )
+  POP2
+
+  ( W: overlap-amount )
+  ( R: return-addr* )
+  POP2
+
+  ( W: -- )
+  ( R: return-addr* )
+  #00 ( return that this overlap is not the least )
+
+  ( W: bool )
+  ( R: return-addr* )
+  &done
+
+JMP2r
+
+@overlap-check-left ( r1* r2* -- bool )
   ( W: r1* r2* )
-  ( R: return-addr )
+  ( R: return-addr* )
   .r2 STZ
-  
+
   ( W: r1* )
-  ( R: return-addr )
+  ( R: return-addr* )
   .r1 STZ
 
   ( W: -- )
-  ( R: return-addr )
-  .r1 LDZ .Rect/x ;get-addr JSR2 LDZ2
+  ( R: return-addr* )
+  .r2 LDZ .Rect/x ;push-field-value JSR2
+  
+  ( W: .r2/x )
+  ( R: return-addr* )
+  .r2 LDZ .Rect/w ;push-field-value JSR2
+
+  ( W: .r2/x .r2/w )
+  ( R: return-addr* )
+  ADD2
+
+  ( W: .r2/right )
+  ( R: return-addr* )
+  .r1 LDZ .Rect/x ;push-field-value JSR2
+
+  ( W: .r2/right .r1/x )
+  ( R: return-addr* )
+  ( if .r2/right is greater than .r1/x, then we do have an overlap )
+  GTH2k 
+
+  ( W: .r2/right .r1/x bool )
+  ( R: return-addr* )
+
+JMP2r
+
+@overlap-check-right ( r1* r2* -- bool )
+  ( W: r1* r2* )
+  ( R: return-addr* )
+  .r2 STZ
+
+  ( W: r1* )
+  ( R: return-addr* )
+  .r1 STZ
+
+  ( W: -- )
+  ( R: return-addr* )
+  .r1 LDZ .Rect/x ;push-field-value JSR2
   
   ( W: .r1/x )
-  ( R: return-addr )
-  .r1 LDZ .Rect/w ;get-addr JSR2 LDZ
+  ( R: return-addr* )
+  .r1 LDZ .Rect/w ;push-field-value JSR2
 
-
-  ( W: .r1/x .r1/w )
-  ( R: return-addr )
+  ( W: .r2/x .r2/w )
+  ( R: return-addr* )
   ADD2
 
   ( W: .r1/right )
-  ( R: return-addr )
-  .r2 LDZ .Rect/x ;get-addr JSR2 LDZ2
+  ( R: return-addr* )
+  .r2 LDZ .Rect/x ;push-field-value JSR2
+
+  ( W: .r1/right .r2/x )
+  ( R: return-addr* )
+  ( if .r1/right is greater than .r2/x, then we do have an overlap )
+  GTH2k 
   
   ( W: .r1/right .r2/x )
-  ( R: return-addr )
-  ( if r1's right side is less than r2's left side )
-  ( need to invert the operation to get ?{ to activate on false )
-  GTH2 ?{ ( keep both operands from the LTH2 opcode )
-    ( W: -- )
-    ( R: return-addr )
-    .CollisionBitMask LDZ2
-   
-    ( W: .CollisionBitMask )
-    ( R: return-addr )
-    .RightSideCollisionBitMask LDZ2
+  ( R: return-addr* )
 
-    ( W: .CollisionBitMask .RSCBM )
-    ( R: return-addr )
-    ORA2 ( bitwise or left-side-collied into collision-detction-var )
-
-    ( W: .CollisionBitMask ( #**1* ) )
-    ( R: return-addr )
-    .CollisionBitMask STZ2
-
-    ( W: -- )
-    ( R: return-addr )
-
-    !&done 
-  }
- 
-  ( if we get here, we need to clean up the stack )
-  ( W: .r1/right .r2/x )
-  ( R: return-addr )
-  POP2 
-  ( W: .r1/right )
-  ( R: return-addr )
-  POP2
-
-  ( W: -- )
-  ( R: return-addr )
-
-  &done
-    ( W: -- )
-    ( R: return-addr )
 JMP2r
 
-@check-collision-rect-rect-bottom ( r1 r2 -- )
+@overlap-check-top ( r1* r2* -- bool )
   ( W: r1* r2* )
-  ( R: return-addr )
+  ( R: return-addr* )
   .r2 STZ
-  
+
   ( W: r1* )
-  ( R: return-addr )
+  ( R: return-addr* )
   .r1 STZ
 
   ( W: -- )
-  ( R: return-addr )
-  .r1 LDZ .Rect/y ;get-addr JSR2 LDZ2
+  ( R: return-addr* )
+  .r2 LDZ .Rect/y ;push-field-value JSR2
   
-  ( W: .r1/y )
-  ( R: return-addr )
-  .r2 LDZ .Rect/y ;get-addr JSR2 LDZ2
-  
-  ( W: .r1/y .r2/y )
-  ( R: return-addr )
-  .r2 LDZ .Rect/h ;get-addr JSR2 LDZ2
+  ( W: .r2/y )
+  ( R: return-addr* )
+  .r2 LDZ .Rect/h ;push-field-value JSR2
 
-  ( W: .r1/y .r2/y .r2/h )
-  ( R: return-addr )
+  ( W: .r2/y .r2/h )
+  ( R: return-addr* )
   ADD2
 
-  ( W: .r1/y .r2/bottom )
-  ( R: return-addr )
-  ( if r1's top side is less than r2's bottom side )
-  ( need to invert the operation to get ?{ to activate on false )
-  GTH2 ?{ ( keep both operands from the LTH2 opcode )
-    ( W: -- )
-    ( R: return-addr )
-    .CollisionBitMask LDZ2
-   
-    ( W: .CollisionBitMask )
-    ( R: return-addr )
-    .BottomSideCollisionBitMask LDZ2
+  ( W: .r2/bottom )
+  ( R: return-addr* )
+  .r1 LDZ .Rect/y ;push-field-value JSR2
 
-    ( W: .CollisionBitMask .LSCBM )
-    ( R: return-addr )
-    ORA2 ( bitwise or left-side-collied into collision-detction-var )
+  ( W: .r2/bottom .r1/y )
+  ( R: return-addr* )
+  ( if .r2/bottom is greater than .r1/y, then we do have an overlap )
+  GTH2k 
 
-    ( W: .CollisionBitMask ( #*1** ) )
-    ( R: return-addr )
-    .CollisionBitMask STZ2
+  ( W: .r2/bottom .r1/y )
+  ( R: return-addr* )
 
-    ( W: -- )
-    ( R: return-addr )
-
-    !&done 
-  }
- 
-  ( if we get here, we need to clean up the stack )
-  ( W: .r1/y .r2/bottom )
-  ( R: return-addr )
-  POP2 
-  ( W: .r1/y )
-  ( R: return-addr )
-  POP2
-
-  ( W: -- )
-  ( R: return-addr )
-
-  &done
-    ( W: -- )
-    ( R: return-addr )
 JMP2r
 
-@check-collision-rect-rect-top ( r1 r2 -- )
+@overlap-check-bottom ( r1* r2* -- bool )
   ( W: r1* r2* )
-  ( R: return-addr )
+  ( R: return-addr* )
   .r2 STZ
-  
+
   ( W: r1* )
-  ( R: return-addr )
+  ( R: return-addr* )
   .r1 STZ
 
   ( W: -- )
-  ( R: return-addr )
-  .r1 LDZ .Rect/y ;get-addr JSR2 LDZ2
+  ( R: return-addr* )
+  .r1 LDZ .Rect/y ;push-field-value JSR2
   
   ( W: .r1/y )
-  ( R: return-addr )
-  .r1 LDZ .Rect/h ;get-addr JSR2 LDZ
+  ( R: return-addr* )
+  .r1 LDZ .Rect/h ;push-field-value JSR2
 
   ( W: .r1/y .r1/h )
-  ( R: return-addr )
+  ( R: return-addr* )
   ADD2
 
   ( W: .r1/bottom )
-  ( R: return-addr )
-  .r2 LDZ .Rect/y ;get-addr JSR2 LDZ2
-  
+  ( R: return-addr* )
+  .r2 LDZ .Rect/y ;push-field-value JSR2
+
   ( W: .r1/bottom .r2/y )
-  ( R: return-addr )
-  ( if r1's bottom side is less than r2's top side )
-  ( need to invert the operation to get ?{ to activate on false )
-  GTH2 ?{ ( keep both operands from the LTH2 opcode )
-    ( W: -- )
-    ( R: return-addr )
-    .CollisionBitMask LDZ2
-   
-    ( W: .CollisionBitMask )
-    ( R: return-addr )
-    .TopSideCollisionBitMask LDZ2
+  ( R: return-addr* )
+  ( if .r1/bottom is greater than .r2/y, then we do have an overlap )
+  GTH2k 
 
-    ( W: .CollisionBitMask .RSCBM )
-    ( R: return-addr )
-    ORA2 ( bitwise or left-side-collied into collision-detction-var )
+  ( W: .r1/bottom .r2/y )
+  ( R: return-addr* )
 
-    ( W: .CollisionBitMask ( #***1 ) )
-    ( R: return-addr )
-    .CollisionBitMask STZ2
-
-    ( W: -- )
-    ( R: return-addr )
-
-    !&done 
-  }
- 
-  ( if we get here, we need to clean up the stack )
-  ( W: .r1/top .r2/y )
-  ( R: return-addr )
-  POP2 
-  ( W: .r1/top )
-  ( R: return-addr )
-  POP2
-
-  ( W: -- )
-  ( R: return-addr )
-
-  &done
-    ( W: -- )
-    ( R: return-addr )
 JMP2r
 
 @move-ball ( ball-zp -- )
@@ -689,66 +661,7 @@ JMP2r
  
 JMP2r
 
-@handle-left-collision ( r1 r2 -- )
-  ( W: -- )
-  ( R: return-addr )
-  .r2 STZ
-
-  ( W: r1 )
-  ( R: return-addr )
-  .r1 STZ
-
-  ( W: -- )
-  ( R: return-addr )
-  .r2 LDZ .Rect/x ;get-addr JSR2
-
-  ( W: .r2/x )
-  .r2 LDZ .Rect/w ;get-addr JSR2
-
-  ( W: .r2/x .r2/w )
-  ( R: -- )
-  ADD2
-
-  ( W: .r2/right )
-  ( R: -- )
-  .r1 LDZ .Rect/x ;get-addr JSR2 
-  STZ2 
-  
-  ( W: -- )
-  ( R: -- )
-  .r1 LDZ .Ball/horz-dir ;flip-speed JSR2
-
-
-@handle-right-collision ( r1 r2 -- )
-  ( W: -- )
-  ( R: return-addr )
-  .r2 STZ
-
-  ( W: r1 )
-  ( R: return-addr )
-  .r1 STZ
-
-  ( W: -- )
-  ( R: return-addr )
-  .r2 LDZ .Rect/x ;get-addr JSR2
-
-  ( W: .r2/x )
-  ( R: -- )
-  .r1 LDZ .Rect/w ;get-addr JSR2
-  
-  ( W: .r2/x .r1/w )
-  ( R: -- )
-  SUB2
-
-  ( W: r2-left-minus-r1-width )
-  ( R: -- )
-  .r1 LDZ .Rect/x ;get-addr JSR2 STZ2 
-  
-  ( W: -- )
-  ( R: -- )
-  .r1 LDZ .Ball/horz-dir ;flip-speed JSR2
-
-@ball-sprite
+  @ball-sprite
 	3c ( ..XXXX.. -> 0011 1100 )
 	7e ( .XXXXXX. -> 0111 1110 )
 	ff ( XXXXXXXX -> 1111 1111 )
