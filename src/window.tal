@@ -2,7 +2,7 @@
 |20 @Screen &vector $2 &width $2 &height $2 &auto $1 &pad $1 &x $2 &y $2 &addr $2 &pixel $1 &sprite $1
 
 |0000
-  @Rect  &x $2 &y $2 &w $2 &h $2 &color $1
+  @Rect  &x $2 &y $2 &w $2 &h $2 &color $1 &count
 
 |0000
   @Ball  &x $2 &y $2 &w $2 &h $2 &color $1 &horz-speed $2 &horz-dir $1 &vert-speed $2 &vert-dir $1
@@ -14,6 +14,7 @@
   @walls-start
   @wall1  &x $2 &y $2 &w $2 &h $2 &color $1
   @wall2  &x $2 &y $2 &w $2 &h $2 &color $1
+  @wall3  &x $2 &y $2 &w $2 &h $2 &color $1
   @walls-end
   
   ( scratch vars )
@@ -29,6 +30,7 @@
   @least-overlap-amount $2
   @overlap-axis $1
   @collision-side $1
+  @wall $1
   
   ( sentinel (const) values )
   @PastLeftSideOfScreenSentinel $2
@@ -48,7 +50,7 @@
         .ball/x STZ2  
   #000a .ball/h STZ2
   #02   .ball/color STZ
-  #0005 .ball/horz-speed STZ2
+  #000a .ball/horz-speed STZ2
   #00   .ball/horz-dir STZ
   #000a .ball/vert-speed STZ2
   #00   .ball/vert-dir STZ
@@ -68,6 +70,14 @@
   #001e .wall2/w STZ2 ( 30 )
   #00c8 .wall2/h STZ2 ( 200 )
   #01   .wall2/color STZ
+
+  .Screen/width DEI2 #0002 DIV2 #0040 SUB2
+        .wall3/x STZ2
+  .Screen/height DEI2 #0002 DIV2
+        .wall3/y STZ2
+  #0040 .wall3/w STZ2
+  #0014 .wall3/h STZ2
+  #01   .wall3/color STZ
   
   ;on-frame .Screen/vector DEO2
  
@@ -81,37 +91,47 @@ BRK
 
   ( W: -- )
   ( R: -- )
-  .wall1 ;draw-rect JSR2
-
-  ( W: -- )
-  ( R: -- )
-  .wall2 ;draw-rect JSR2
-
-  ( W: -- )
-  ( R: -- )
   .Ball/color .Ball/y .Ball/x ;ball-sprite .ball ;draw-sprite JSR2
-
+  
   ( W: -- )
-  ( R: -- )
-  .ball .wall1 ;check-collision-rect-rect JSR2
+  ( R: -- ) 
+  .walls-start .wall STZ ( store the beginning of the wall loop in the .wall counter var ) 
   
   ( W: -- )
   ( R: -- )
-  .least-overlap-amount LDZ2 #ffff EQU2 ?{ .ball ;handle-collision JSR2 !&done }
+  &walls-loop
+    ( W: -- )
+    ( R: -- )
+    .wall LDZ ;draw-rect JSR2
 
-  ( W: -- )
-  ( R: -- )
-  .ball .wall2 ;check-collision-rect-rect JSR2
+    ( W: -- )
+    ( R: -- )
+    .ball .wall LDZ ;check-collision-rect-rect JSR2
+  
+    ( W: -- )
+    ( R: -- )
+    .least-overlap-amount LDZ2 #ffff EQU2 ?{ .ball ;handle-collision JSR2 }
 
-  ( W: -- )
-  ( R: -- )
-  .least-overlap-amount LDZ2 #ffff EQU2 ?{ .ball ;handle-collision JSR2 !&done }
+    ( W: -- )
+    ( R: -- )
+    .Rect/count .wall LDZ ADD
+
+    ( W: next-wall-addr )
+    ( R: -- )
+    .wall STZ 
+    
+    ( W: -- )
+    ( R: -- ) 
+    .wall LDZ
+
+    ( W: .wall )
+    ( R: -- )
+    .walls-end LTH ?&walls-loop
 
   &done
     .ball ;move-ball JSR2
 
 BRK
-
 @clear-screen ( -> )
   #0000 .Screen/x DEO2
   #0000 .Screen/y DEO2
@@ -196,10 +216,30 @@ JMP2r
   ( R: return-addr* )
   .r1 STZ
 
-  #00 .collision-side LDZ NEQ ?{ .least-overlap-amount LDZ2 .r1 LDZ .Ball/x ;push-field-value JSR2 ADD2 }
-  #01 .collision-side LDZ NEQ ?{ .least-overlap-amount LDZ2 .r1 LDZ .Ball/x ;push-field-value JSR2 SUB2 }
-  #02 .collision-side LDZ NEQ ?{ .least-overlap-amount LDZ2 .r1 LDZ .Ball/y ;push-field-value JSR2 ADD2 }
-  #03 .collision-side LDZ NEQ ?{ .least-overlap-amount LDZ2 .r1 LDZ .Ball/y ;push-field-value JSR2 SUB2 }
+  #00 .collision-side LDZ NEQ ?{ 
+    .least-overlap-amount LDZ2 
+    .r1 LDZ .Ball/x ;push-field-value JSR2 
+    ADD2
+    .r1 LDZ .Ball/x ;get-addr JSR2 STZ2
+  }
+  #01 .collision-side LDZ NEQ ?{ 
+    .r1 LDZ .Ball/x ;push-field-value JSR2 
+    .least-overlap-amount LDZ2 
+    SUB2 
+    .r1 LDZ .Ball/x ;get-addr JSR2 STZ2
+  }
+  #02 .collision-side LDZ NEQ ?{ 
+    .r1 LDZ .Ball/y ;push-field-value JSR2 
+    .least-overlap-amount LDZ2 
+    SUB2 
+    .r1 LDZ .Ball/y ;get-addr JSR2 STZ2 
+  }
+  #03 .collision-side LDZ NEQ ?{ 
+    .r1 LDZ .Ball/y ;push-field-value JSR2 
+    .least-overlap-amount LDZ2 
+    ADD2 
+    .r1 LDZ .Ball/y ;get-addr JSR2 STZ2 
+  }
 
   ( W: -- )
   ( R: -- )
@@ -233,7 +273,7 @@ JMP2r
 
   ( W: -- )
   ( R: return-addr* )
-  #00 .collision-side
+  #00 .collision-side STZ
 
   ( W: -- )
   ( R: return-addr* )
