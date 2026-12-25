@@ -19,18 +19,11 @@
   
   ( scratch vars )
   @base $1
-  @dir  $1
-  @speed $1
-  @coord $1
-  @x_off $1
-  @y_off $1
-  @color_off $1
   @r1 $1
   @r2 $1
-  @least-overlap-amount $2
-  @overlap-axis $1
-  @collision-side $1
   @wall $1
+  @dir-offset $1
+  @flip-dir-offset $1
   
   ( sentinel (const) values )
   @PastLeftSideOfScreenSentinel $2
@@ -91,32 +84,25 @@ BRK
 
   ( W: -- )
   ( R: -- )
-  .Ball/color .Ball/y .Ball/x ;ball-sprite .ball ;draw-sprite JSR2
-  
-  ( W: -- )
-  ( R: -- ) 
-  .walls-start .wall STZ ( store the beginning of the wall loop in the .wall counter var ) 
-  
+  .ball .Ball/horz-dir ;wall-collisions JSR2
+  .ball .Ball/vert-dir ;wall-collisions JSR2
+
   ( W: -- )
   ( R: -- )
-  &walls-loop
+  .walls-start .wall STZ
+
+  ( W: -- )
+  ( R: -- )
+  &draw-walls-loop
     ( W: -- )
     ( R: -- )
     .wall LDZ ;draw-rect JSR2
 
     ( W: -- )
     ( R: -- )
-    .ball .wall LDZ ;check-collision-rect-rect JSR2
-  
-    ( W: -- )
-    ( R: -- )
-    .least-overlap-amount LDZ2 #ffff EQU2 ?{ .ball ;handle-collision JSR2 }
-
-    ( W: -- )
-    ( R: -- )
     .Rect/count .wall LDZ ADD
 
-    ( W: next-wall-addr )
+    ( W: -- )
     ( R: -- )
     .wall STZ 
     
@@ -124,12 +110,14 @@ BRK
     ( R: -- ) 
     .wall LDZ
 
-    ( W: .wall )
+    ( W: -- )
     ( R: -- )
-    .walls-end LTH ?&walls-loop
+    .walls-end LTH ?&draw-walls-loop
+  
+  ( W: -- )
+  ( R: -- )
+  ;ball-sprite .ball ;draw-sprite JSR2
 
-  &done
-    .ball ;move-ball JSR2
 
 BRK
 @clear-screen ( -> )
@@ -138,30 +126,137 @@ BRK
   #80 .Screen/pixel DEO
 JMP2r
 
+@wall-collisions ( base*  dir-offset -- )
+  ( W: base* dir-offset )
+  ( R: -- )
+  .dir-offset STZ
+
+  ( W: base* )
+  ( R: -- )
+  .base STZ
+
+  ( W: -- )
+  ( R: -- )
+  .Ball/horz-dir .dir-offset LDZ NEQ ?{
+    .base LDZ .Ball/horz-speed ;push-field-value-short JSR2 !&setup-steps-loop
+  }
+  .base LDZ .Ball/vert-speed ;push-field-value-short JSR2
+
+  &setup-steps-loop
+    ( W: steps-amt )
+    ( R: -- )
+    #0000 ( push counter onto stack )
+
+  &steps-loop
+    ( W: steps-amt steps )
+    ( R: -- ) 
+    .base LDZ ;screen-collisions JSR2
+    
+    ( W: steps-amt steps )
+    ( R: -- ) 
+    .walls-start .wall STZ ( store the beginning of the wall loop in the .wall counter var ) 
+    
+    ( W: steps-amt steps )
+    ( R: -- )
+    .Ball/horz-dir .dir-offset LDZ NEQ ?{
+      .base LDZ ;push-ball-x JSR2 !&walls-loop
+    }
+    .base LDZ ;push-ball-y JSR2
+
+    &walls-loop
+      ( W: steps-amt steps  )
+      ( R: -- )
+      .base LDZ .wall LDZ ;check-collision-rect-rect JSR2
+    
+      ( W: steps-amt steps collision-happened )
+      ( R: -- )
+      #00 EQU ?{
+        ( W: steps-amt steps )
+        ( R: return-addr* )
+        .Ball/horz-dir .dir-offset LDZ NEQ ?{
+          ( W: steps-amt steps )
+          ( R: return-addr* )
+          .base LDZ .Ball/horz-dir ;flip-speed JSR2
+
+          ( W: steps-amt steps )
+          ( R: return-addr* )
+          .base LDZ ;push-ball-x JSR2 
+          
+          ( W: steps-amt steps )
+          ( R: -- )
+          !&continue-wall-loop
+        }
+
+        ( W: steps-amt steps )
+        ( R: -- )
+        .base LDZ .Ball/vert-dir ;flip-speed JSR2
+
+        ( W: steps-amt steps )
+        ( R; return-addr* )
+        .base LDZ ;push-ball-y JSR2
+      }
+
+      ( W: steps-amt steps )
+      ( R: -- )
+      &continue-wall-loop
+        ( W: steps-amt steps )
+        ( R: -- )
+        .Rect/count .wall LDZ ADD
+
+        ( W: steps-amt steps ext-wall-addr )
+        ( R: -- )
+        .wall STZ 
+        
+        ( W: steps-amt steps )
+        ( R: -- ) 
+        .wall LDZ
+
+        ( W: steps-amt steps .wall )
+        ( R: -- )
+        .walls-end LTH ?&walls-loop
+
+    INC2 GTH2k ?&steps-loop
+
+    ( W: steps-amt steps .wall )
+    ( R: -- )
+    POP2
+
+    ( W: steps-amt )
+    ( R: -- )
+    POP2
+    
+JMP2r
+
 @get-addr ( base offset - field-addr )
   ADD
 JMP2r
 
-@push-field-value ( obj-base-addr field-offset-value -- field-value )
+@push-field-value-short ( obj-base-addr field-offset-value -- field-value )
   ;get-addr JSR2 LDZ2
 JMP2r
 
-@draw-sprite ( color-offset1 y-offset2 x-offset2 sprite2* base1 -- )
+@push-field-value-byte ( obj-base-addr field-offset-value -- field-value )
+  ;get-addr JSR2 LDZ
+JMP2r
+
+@draw-sprite ( sprite* base -- )
+  ( W: sprite* base )
+  ( R: return-addr* )
   .base STZ
 
+  ( W: sprite* )
+  ( R: return-addr* )
   .Screen/addr DEO2
 
-  .x_off STZ
-  .y_off STZ
-  .color_off STZ
-
-  .base LDZ .x_off LDZ ;get-addr JSR2 LDZ2
+  ( W: -- )
+  ( R: -- )
+  .base LDZ .Rect/x ;push-field-value-short JSR2
   .Screen/x DEO2
   
-  .base LDZ .y_off LDZ ;get-addr JSR2 LDZ2
+  .base LDZ .Rect/y ;push-field-value-short JSR2
   .Screen/y DEO2
  
-  .base LDZ .color_off LDZ ;get-addr JSR2 LDZ
+  .base LDZ .Rect/color ;push-field-value-byte JSR2
   .Screen/sprite DEO
 
 JMP2r
@@ -211,50 +306,7 @@ JMP2r
 	POP2 POP2
 JMP2r
 
-@handle-collision ( r1* -- )
-  ( W: r1* )
-  ( R: return-addr* )
-  .r1 STZ
-
-  #00 .collision-side LDZ NEQ ?{ 
-    .least-overlap-amount LDZ2 
-    .r1 LDZ .Ball/x ;push-field-value JSR2 
-    ADD2
-    .r1 LDZ .Ball/x ;get-addr JSR2 STZ2
-  }
-  #01 .collision-side LDZ NEQ ?{ 
-    .r1 LDZ .Ball/x ;push-field-value JSR2 
-    .least-overlap-amount LDZ2 
-    SUB2 
-    .r1 LDZ .Ball/x ;get-addr JSR2 STZ2
-  }
-  #02 .collision-side LDZ NEQ ?{ 
-    .r1 LDZ .Ball/y ;push-field-value JSR2 
-    .least-overlap-amount LDZ2 
-    SUB2 
-    .r1 LDZ .Ball/y ;get-addr JSR2 STZ2 
-  }
-  #03 .collision-side LDZ NEQ ?{ 
-    .r1 LDZ .Ball/y ;push-field-value JSR2 
-    .least-overlap-amount LDZ2 
-    ADD2 
-    .r1 LDZ .Ball/y ;get-addr JSR2 STZ2 
-  }
-
-  ( W: -- )
-  ( R: -- )
-  #01 .overlap-axis LDZ EQU ?{
-    .r1 LDZ .Ball/horz-dir ;flip-speed JSR2
-    !&done
-  }
-
-  .r1 LDZ .Ball/vert-dir ;flip-speed JSR2
-
-  &done
-
-JMP2r
-
-@check-collision-rect-rect ( r1* r2* --  )
+@check-collision-rect-rect ( r1* r2* --  bool )
   ( W: r1* r2* )
   ( R: return-addr* )
   .r2 STZ
@@ -265,32 +317,11 @@ JMP2r
 
   ( W: -- )
   ( R: return-addr* )
-  #ffff .least-overlap-amount STZ2
-  
-  ( W: -- )
-  ( R: return-addr* )
-  #00 .overlap-axis STZ
-
-  ( W: -- )
-  ( R: return-addr* )
-  #00 .collision-side STZ
-
-  ( W: -- )
-  ( R: return-addr* )
   .r1 LDZ .r2 LDZ ;overlap-check-left JSR2 
 
   ( W: left-side-value right-side-value overlap-occurred )
   ( R: return-addr* )
   #00 EQU ?&cleanup
-  
-  ( W: left-side-value right-side-value )
-  ( R: return-addr* )
-  ;check-overlap-amount JSR2
-
-  ( W: least-overlap-amount-got-changed )
-  ( R: return-addr* )
-  POP ( just remove this value since we set .overlap-axis by default to #00, which means we want a horz-dir flip )
-      ( we also set .collision-side to $00 by default, which means that the left side collided )
   
   ( W: -- )
   ( R: return-addr* )
@@ -300,16 +331,6 @@ JMP2r
   ( R: return-addr* )
   #00 EQU ?&cleanup
   
-  ( W: left-side-value right-side-value )
-  ( R: return-addr* )
-  ;check-overlap-amount JSR2
-  
-  ( W: least-overlap-amount-got-changed )
-  ( R: return-addr* )
-  #00 EQU ?{
-    #01 .collision-side STZ
-  }
-  
   ( W: -- )
   ( R: return-addr* )
   .r1 LDZ .r2 LDZ ;overlap-check-bottom JSR2
@@ -317,17 +338,6 @@ JMP2r
   ( W: left-side-value right-side-value overlap-occurred )
   ( R: return-addr* )
   #00 EQU ?&cleanup
-  
-  ( W: left-side-value right-side-value )
-  ( R: return-addr* )
-  ;check-overlap-amount JSR2
-  
-  ( W: least-overlap-amount-got-changed )
-  ( R: return-addr* )
-  #00 EQU ?{
-    #01 .overlap-axis STZ
-    #02 .collision-side STZ
-  }
 
   ( W: -- )
   ( R: return-addr* )
@@ -336,82 +346,21 @@ JMP2r
   ( W: left-side-value right-side-value overlap-occurred )
   ( R: return-addr* )
   #00 EQU ?&cleanup
-  
-  ( W: left-side-value right-side-value )
-  ( R: return-addr* )
-  ;check-overlap-amount JSR2
 
-  ( W: least-overlap-amount-got-changed )
-  ( R: return-addr* )
-  #00 EQU ?{
-    #01 .overlap-axis STZ
-    #03 .collision-side STZ
-  }
+  ( W: -- )
+  ( R: -- )
+  #01
 
   !&done
 
   &cleanup
-    ( W: left-side-value right-side-value )
-    ( R: return-addr* )
-    POP2
-
-    ( W: left-side-value )
-    ( R: return-addr* )
-    POP2
-
     ( W: -- )
     ( R: return-addr* )
-    #ffff .least-overlap-amount STZ2
+    #00
 
   &done
-    ( W: -- )
-    ( R: return-addr* )
-
-JMP2r
-
-@check-overlap-amount ( left-side-value right-side-value -- bool )
-  ( W: lsv rsv )
-  ( R: return-addr* )
-  SUB2
-
-  ( W: overlap-amount )
-  ( R: return-addr* )
-  .least-overlap-amount LDZ2 GTH2k ?{
-    ( W: overlap-amount .least-overlap-amount )
-    ( R: return-addr* )
-    POP2 ( don't need the old .least-overlap-amount value anymore, now we need the address of that var )
-
-    ( W: overlap-amount )
-    ( R: return-addr* )
-    .least-overlap-amount
-
-    ( W: overlap-amount .least-overlap-amount* )
-    STZ2 
-
-    ( W: -- )
-    ( R: return-addr* )
-    #01 ( return that this overlap is the least...so far )
-    
     ( W: bool )
     ( R: return-addr* )
-    !&done
-  }
-
-  ( W: overlap-amount .least-overlap-amount )
-  ( R: return-addr* )
-  POP2
-
-  ( W: overlap-amount )
-  ( R: return-addr* )
-  POP2
-
-  ( W: -- )
-  ( R: return-addr* )
-  #00 ( return that this overlap is not the least )
-
-  ( W: bool )
-  ( R: return-addr* )
-  &done
 
 JMP2r
 
@@ -426,11 +375,11 @@ JMP2r
 
   ( W: -- )
   ( R: return-addr* )
-  .r2 LDZ .Rect/x ;push-field-value JSR2
+  .r2 LDZ .Rect/x ;push-field-value-short JSR2
   
   ( W: .r2/x )
   ( R: return-addr* )
-  .r2 LDZ .Rect/w ;push-field-value JSR2
+  .r2 LDZ .Rect/w ;push-field-value-short JSR2
 
   ( W: .r2/x .r2/w )
   ( R: return-addr* )
@@ -438,14 +387,14 @@ JMP2r
 
   ( W: .r2/right )
   ( R: return-addr* )
-  .r1 LDZ .Rect/x ;push-field-value JSR2
+  .r1 LDZ .Rect/x ;push-field-value-short JSR2
 
   ( W: .r2/right .r1/x )
   ( R: return-addr* )
   ( if .r2/right is greater than .r1/x, then we do have an overlap )
-  GTH2k 
+  GTH2 
 
-  ( W: .r2/right .r1/x bool )
+  ( W: bool )
   ( R: return-addr* )
 
 JMP2r
@@ -461,11 +410,11 @@ JMP2r
 
   ( W: -- )
   ( R: return-addr* )
-  .r1 LDZ .Rect/x ;push-field-value JSR2
+  .r1 LDZ .Rect/x ;push-field-value-short JSR2
   
   ( W: .r1/x )
   ( R: return-addr* )
-  .r1 LDZ .Rect/w ;push-field-value JSR2
+  .r1 LDZ .Rect/w ;push-field-value-short JSR2
 
   ( W: .r2/x .r2/w )
   ( R: return-addr* )
@@ -473,14 +422,14 @@ JMP2r
 
   ( W: .r1/right )
   ( R: return-addr* )
-  .r2 LDZ .Rect/x ;push-field-value JSR2
+  .r2 LDZ .Rect/x ;push-field-value-short JSR2
 
   ( W: .r1/right .r2/x )
   ( R: return-addr* )
   ( if .r1/right is greater than .r2/x, then we do have an overlap )
-  GTH2k 
+  GTH2 
   
-  ( W: .r1/right .r2/x )
+  ( W: bool )
   ( R: return-addr* )
 
 JMP2r
@@ -496,11 +445,11 @@ JMP2r
 
   ( W: -- )
   ( R: return-addr* )
-  .r2 LDZ .Rect/y ;push-field-value JSR2
+  .r2 LDZ .Rect/y ;push-field-value-short JSR2
   
   ( W: .r2/y )
   ( R: return-addr* )
-  .r2 LDZ .Rect/h ;push-field-value JSR2
+  .r2 LDZ .Rect/h ;push-field-value-short JSR2
 
   ( W: .r2/y .r2/h )
   ( R: return-addr* )
@@ -508,14 +457,14 @@ JMP2r
 
   ( W: .r2/bottom )
   ( R: return-addr* )
-  .r1 LDZ .Rect/y ;push-field-value JSR2
+  .r1 LDZ .Rect/y ;push-field-value-short JSR2
 
   ( W: .r2/bottom .r1/y )
   ( R: return-addr* )
   ( if .r2/bottom is greater than .r1/y, then we do have an overlap )
-  GTH2k 
+  GTH2 
 
-  ( W: .r2/bottom .r1/y )
+  ( W: bool )
   ( R: return-addr* )
 
 JMP2r
@@ -531,11 +480,11 @@ JMP2r
 
   ( W: -- )
   ( R: return-addr* )
-  .r1 LDZ .Rect/y ;push-field-value JSR2
+  .r1 LDZ .Rect/y ;push-field-value-short JSR2
   
   ( W: .r1/y )
   ( R: return-addr* )
-  .r1 LDZ .Rect/h ;push-field-value JSR2
+  .r1 LDZ .Rect/h ;push-field-value-short JSR2
 
   ( W: .r1/y .r1/h )
   ( R: return-addr* )
@@ -543,129 +492,293 @@ JMP2r
 
   ( W: .r1/bottom )
   ( R: return-addr* )
-  .r2 LDZ .Rect/y ;push-field-value JSR2
+  .r2 LDZ .Rect/y ;push-field-value-short JSR2
 
   ( W: .r1/bottom .r2/y )
   ( R: return-addr* )
   ( if .r1/bottom is greater than .r2/y, then we do have an overlap )
-  GTH2k 
+  GTH2 
 
-  ( W: .r1/bottom .r2/y )
+  ( W: bool )
   ( R: return-addr* )
 
 JMP2r
 
-@move-ball ( ball-zp -- )
+@screen-collisions ( ball-zp -- )
   .base STZ
- 
-  .base LDZ .Ball/x .Ball/horz-speed .Ball/horz-dir ;push-ball JSR2 
-  .base LDZ .Ball/y .Ball/vert-speed .Ball/vert-dir ;push-ball JSR2
 
-  !&left
+  .base LDZ ;check-left-side-of-screen JSR2
+  .base LDZ ;check-right-side-of-screen JSR2
+  .base LDZ ;check-top-side-of-screen JSR2
+  .base LDZ ;check-bottom-side-of-screen JSR2
+  
+JMP2r
 
-  ( left )
-  &left
-    .base LDZ .Ball/x ;get-addr JSR2
-    ( dup this value for use later )
-    DUP
-    LDZ2 ( load the value from the address at the top of the stack )
-    .PastLeftSideOfScreenSentinel LDZ2
-    ( if the ball's left side is greater than 0x8000 ( i.e., less than 0 but wrapped around ) )
-    LTH2 ?{
-     
-      #0000 ( push 0 onto the top of the stack ) 
-      ROT ( pull the ball's x position address to top of the stack ) 
-      STZ2 ( move ball position back to 0 )
-      
-      .base LDZ .Ball/horz-dir ;flip-speed JSR2 
-      
-      !&right
-    }
+@check-left-side-of-screen ( base* -- )
+  ( W: base* )
+  ( R: return-addr* )
+  .base STZ
 
-  POP ( if we get here, then we didn't end up needing the dup'd .ball/x addr, so we need to get rid of it )
+  ( W: -- )
+  ( R: return-addr* )
+  .base LDZ .Ball/x ;get-addr JSR2
 
-  ( right )
-  &right
-    .base LDZ .Ball/x ;get-addr JSR2
-    ( dup this value for use later )
-    DUP
-    LDZ2 ( load the value from the address at the top of the stack )
-    .base LDZ .Ball/w ;get-addr JSR2 LDZ2 ( load the ball's width value )
-    ADD2 ( get the right side position of the ball )
-    .Screen/width DEI2 ( get the width of the screen ) 
-    ( if the ball's right side is greater than the screen width )
-    LTH2 ?{
-      
-      .Screen/width DEI2 ( get the width of the screen )
-      .base LDZ .Ball/w ;get-addr JSR2 LDZ2 ( load the ball's width value )
-      SUB2 ( subtract the ball's width value from the screen's width to reposition the ball fully on the screen )
+  ( W: .base/x* )
+  ( R: return-addr* )
+  ( dup this value for use later )
+  DUP
 
-      ROT ( pull the ball's x position address to top of the stack ) 
-      STZ2 ( store that position as the ball's x position )
-      
-      .base LDZ .Ball/horz-dir ;flip-speed JSR2 
-     
-      !&top 
-    }
+  ( W: .base/x* .base/x* )
+  ( R: return-addr* )
+  LDZ2 ( load the value from the address at the top of the stack )
 
-  POP ( if we get here, then we didn't end up needing the dup'd .ball/x addr, so we need to get rid of it )
+  ( W: .base/x* .base/x )
+  ( R: return-addr* )
+  .PastLeftSideOfScreenSentinel LDZ2
+  ( if the ball's left side is greater than 0x8000 ( i.e., less than 0 but wrapped around ) )
+  ( W: .base/x* .base/x .PLSOSS )
+  ( R: return-addr* )
+  LTH2 ?{
+    ( W: .base/x* )
+    ( R: return-addr* )
+    #0000 ( push 0 onto the top of the stack )
+    ( W: .base/x* #0000 )
+    ( R: return-addr* )
+    ROT ( pull the ball's x position address to top of the stack )
+    ( W: #0000 .base/x* )
+    ( R: return-addr* )
+    STZ2 ( move ball position back to 0 )
+   
+    ( W: -- )
+    ( R: return-addr* ) 
+    .base LDZ .Ball/horz-dir ;flip-speed JSR2 
 
-  ( top )
-  &top
-    .base LDZ .Ball/y ;get-addr JSR2
-    ( dup this value for use later )
-    DUP
-    LDZ2 ( load the value from the address at the top of the stack )
-    .PastLeftSideOfScreenSentinel LDZ2
-    ( if the ball's top side is greater than 0x8000 ( i.e., less than 0 but wrapped around ) )
-    LTH2 ?{
-     
-      #0000 ( push 0 onto the top of the stack ) 
-      ROT ( pull the ball's y position address to top of the stack ) 
-      STZ2 ( move ball position back to 0 )
-      
-      .base LDZ .Ball/vert-dir ;flip-speed JSR2 
-      
-      !&bottom
-    }
+    ( W: -- )
+    ( R: return-addr* )
+    !&done
+  }
 
-  POP ( if we get here, then we didn't end up needing the dup'd .ball/y addr, so we need to get rid of it )
+  ( W: .base/x* )
+  ( R: return-addr* )
+  POP
 
-  ( bottom )
-  &bottom
-    .base LDZ .Ball/y ;get-addr JSR2
-    ( dup this value for use later )
-    DUP
-    LDZ2 ( load the value from the address at the top of the stack )
-    .base LDZ .Ball/h ;get-addr JSR2 LDZ2 ( load the ball's height value )
-    ADD2 ( get the bottom side position of the ball )
-    .Screen/height DEI2 ( get the height of the screen ) 
-    ( if the ball's bottom is greater than the screen height )
-    LTH2 ?{
-      
-      .Screen/height DEI2 ( get the height of the screen )
-      .base LDZ .Ball/h ;get-addr JSR2 LDZ2 ( load the ball's height value )
-      SUB2 ( subtract the ball's height value from the screen's height to reposition the ball fully on the screen )
+  ( W: -- )
+  ( R: return-addr* )
 
-      ROT ( pull the ball's y position address to top of the stack ) 
-      STZ2 ( store that position as the ball's y position )
-      
-      .base LDZ .Ball/vert-dir ;flip-speed JSR2 
-     
-      !&done 
-    }
+  &done
 
-  POP ( if we get here, then we didn't end up needing the dup'd .ball/y addr, so we need to get rid of it )
+JMP2r
 
-  &done  
+@check-right-side-of-screen ( base* -- )
+  ( W: base* )
+  ( R: return-addr* )
+  .base STZ
+
+  ( W: -- )
+  ( R: return-addr* )
+  .base LDZ .Ball/x ;get-addr JSR2
+
+  ( W: .base/x* )
+  ( R: return-addr* )
+  ( dup this value for use later )
+  DUP
+
+  ( W: .base/x* .base/x* )
+  ( R: return-addr* )
+  LDZ2 ( load the value from the address at the top of the stack )
+
+  ( W: .base/x* .base/x )
+  ( R: return-addr* )
+  .base LDZ .Ball/w ;push-field-value-short JSR2
+
+  ( W: .base/x* .base/x .base/w )
+  ( R: return-addr* )
+  ADD2 ( get the right side position of the ball )
+
+  ( W: .base/x* .base/right )
+  ( R: return-addr* )
+  .Screen/width DEI2 ( get the width of the screen ) 
+
+  ( W: .base/x* .base/right .Screen/width )
+  ( R: return-addr* )
+  ( if the ball's right side is greater than the screen width )
+  LTH2 ?{
+    ( W: .base/x* )
+    ( R: return-addr* ) 
+    .Screen/width DEI2 ( get the width of the screen )
+
+    ( W: .base/x* .Screen/width )
+    ( R: return-addr* )
+    .base LDZ .Ball/w ;push-field-value-short JSR2
+
+    ( W: .base/x* .Screen/width .base/w )
+    ( R: return-addr* )
+    SUB2 ( subtract the ball's width value from the screen's width to reposition the ball fully on the screen )
+
+    ( W: .base/x* result )
+    ( R: return-addr* )
+    ROT ( pull the ball's x position address to top of the stack ) 
+   
+    ( W: result .base/x* )
+    ( R: return-addr* )
+    STZ2 ( store that position as the ball's x position )
+   
+    ( W: -- )
+    ( R: return-addr* ) 
+    .base LDZ .Ball/horz-dir ;flip-speed JSR2 
+
+    ( W: -- )
+    ( R: return-addr* )
+    !&done
+  }
+  
+  ( W: .base/x* )
+  ( R: return-addr* )
+  POP
+
+  ( W: -- )
+  ( R: return-addr* )
+  &done
+
+JMP2r
+
+@check-top-side-of-screen ( base* -- )
+  ( W: base* )
+  ( R: return-addr* )
+  .base STZ
+
+  ( W: -- )
+  ( R: return-addr* )
+  .base LDZ .Ball/y ;get-addr JSR2
+
+  ( W: .base/y* )
+  ( R: return-addr* )
+  ( dup this value for use later )
+  DUP
+
+  ( W: .base/y* .base/y* )
+  ( R: return-addr )
+  LDZ2 ( load the value from the address at the top of the stack )
+
+  ( W: .base/y* .base/y )
+  .PastLeftSideOfScreenSentinel LDZ2
+  ( if the ball's top side is greater than 0x8000 ( i.e., less than 0 but wrapped around ) )
+
+  ( W: .base/y* .base/y .PLSOSS )
+  ( R: return-addr* )
+  LTH2 ?{
+    ( W: .base/y* )
+    ( R: return-addr* ) 
+    #0000 ( push 0 onto the top of the stack )
+
+    ( W: .base/y* #0000 )
+    ( R: return-addr* )
+    ROT ( pull the ball's y position address to top of the stack ) 
+
+    ( W: #0000 .base/y* )
+    ( R: return-addr* )
+    STZ2 ( move ball position back to 0 )
+   
+    ( W: -- )
+    ( R: -- ) 
+    .base LDZ .Ball/vert-dir ;flip-speed JSR2 
+
+    ( W: -- )
+    ( R: -- )
+    !&done
+  }
+  
+  ( W: .base/y* )
+  ( R: return-addr* )
+  POP
+
+  ( W: -- )
+  ( R: -- )
+
+  &done
+
+JMP2r
+
+@check-bottom-side-of-screen ( base* -- )
+  ( W: base* )
+  ( R: return-addr* )
+  .base STZ
+
+  ( W: -- )
+  ( R: return-addr* )
+  .base LDZ .Ball/y ;get-addr JSR2
+
+  ( W: .ball/y* )
+  ( R: return-addr* )
+  ( dup this value for use later )
+  DUP
+
+  ( W: .ball/y* .ball/y* )
+  ( R: return-addr* )
+  LDZ2 ( load the value from the address at the top of the stack )
+
+  ( W: .ball/y* .ball/y )
+  ( R: return-addr )
+  .base LDZ .Ball/h ;push-field-value-short JSR2
+
+  ( W: .ball/y* .ball/y .ball/h )
+  ( R: return-addr* )
+  ADD2 ( get the bottom side position of the ball )
+
+  ( W: .ball/y* .ball/bottom )
+  ( R: return-addr )
+  .Screen/height DEI2 ( get the height of the screen ) 
+
+  ( W: .ball/y* .ball/bottom .Screen/height )
+  ( R: return-addr* )
+  ( if the ball's bottom is greater than the screen height )
+  LTH2 ?{
+    ( W: .ball/y* )
+    ( R: return-addr* ) 
+    .Screen/height DEI2 ( get the height of the screen )
+
+    ( W: .ball/y* .Screen/height )
+    ( R: return-addr* )
+    .base LDZ .Ball/h ;push-field-value-short JSR2
+
+    ( W: .ball/y* .Screen/height .ball/h )
+    ( R: return-addr* )
+    SUB2 ( subtract the ball's height value from the screen's height to reposition the ball fully on the screen )
+
+    ( W: .ball/y* result )
+    ( R: return-addr* )
+    ROT ( pull the ball's y position address to top of the stack ) 
+
+    ( W: result .ball/y* )
+    ( R: return-addr* )
+    STZ2 ( store that position as the ball's y position )
+   
+    ( W: -- )
+    ( R: return-addr* ) 
+    .base LDZ .Ball/vert-dir ;flip-speed JSR2 
+  
+    ( W: -- )
+    ( R: return-addr* ) 
+    !&done
+  }
+
+  ( W: .ball/y* )
+  ( R: return-addr* )
+  POP
+
+  ( W: -- )
+  ( R: return-addr* )
+
+  &done
+
 JMP2r
 
 @flip-speed ( base-addr dir-offset -- )
-    .dir STZ
+    .flip-dir-offset STZ
     .base STZ
 
     ( flip speed the other way )
-    .base LDZ .dir LDZ ;get-addr JSR2 ( ball's *-dir address )
+    .base LDZ .flip-dir-offset LDZ ;get-addr JSR2 ( ball's *-dir address )
     DUP ( store a copy of the ball's dir address for storing the new value later )
     LDZ ( load the value at ball's dir address )
     #00 EQU ?&flip01
@@ -678,30 +791,79 @@ JMP2r
 
 JMP2r
 
-@push-ball ( base-addr coord-offset speed-offset dir-offset -- )
-  .dir STZ
-  .speed STZ
-  .coord STZ
+@push-ball-x ( base-addr -- )
+  ( W: .base-addr* )
+  ( R: return-addr* )
   .base STZ
 
-  .base LDZ .coord LDZ ;get-addr JSR2 ( ball's x or y position address )
-  DUP ( save a copy for later when you want to write the new position )
-  LDZ2 ( load the value from the address of the current position at the top of the stack )
-  .base LDZ .speed LDZ ;get-addr JSR2 LDZ2 ( get the ball's speed value )
+  ( W: -- )
+  ( R: return-addr* )
+  .base LDZ .Ball/x ;push-field-value-short JSR2
   
-  .base LDZ .dir LDZ ;get-addr JSR2 LDZ ( get the ball's dir value )
-  #00 EQU ?&sum ( if ball's dir value == 0, then we add, else we subtract )
-    SUB2 !&store-speed 
-  &sum 
-    ADD2 
+  ( W: .base/x )
+  ( R: return-addr* )
+  #0001
+
+  ( W: .base/x #0001 )
+  ( R: return-addr* )
+  .base LDZ .Ball/horz-dir ;push-field-value-byte JSR2
+
+  ( W: .base/x #0001 .base/horz-dir ) 
+  ( R: return-addr* )
+  #00 EQU ?{ SUB2 !&store-pos }
+  ADD2 
    
-  &store-speed
-    ROT ( pull the ball's x position address to the top of the stack )
-    STZ2 ( store that new x position back in the ball object )
+  &store-pos
+    ( W: result )
+    ( R: return-addr* )
+    .base LDZ .Ball/x ;get-addr JSR2
+
+    ( W: result .base/x* )
+    ( R: return-addr* )
+    STZ2
+
+    ( W: -- )
+    ( R: return-addr* )
  
 JMP2r
 
-  @ball-sprite
+@push-ball-y ( base-addr -- )
+  ( W: .base-addr* )
+  ( R: return-addr* )
+  .base STZ
+
+  ( W: -- )
+  ( R: return-addr* )
+  .base LDZ .Ball/y ;push-field-value-short JSR2
+  
+  ( W: .base/y )
+  ( R: return-addr* )
+  #0001
+
+  ( W: .base/y #0001 )
+  ( R: return-addr* )
+  .base LDZ .Ball/vert-dir ;push-field-value-byte JSR2
+
+  ( W: .base/y #0001 .base/vert-dir ) 
+  ( R: return-addr* )
+  #00 EQU ?{ SUB2 !&store-pos }
+  ADD2 
+   
+  &store-pos
+    ( W: result )
+    ( R: return-addr* )
+    .base LDZ .Ball/y ;get-addr JSR2
+
+    ( W: result .base/y* )
+    ( R: return-addr* )
+    STZ2
+
+    ( W: -- )
+    ( R: return-addr* )
+ 
+JMP2r
+
+@ball-sprite
 	3c ( ..XXXX.. -> 0011 1100 )
 	7e ( .XXXXXX. -> 0111 1110 )
 	ff ( XXXXXXXX -> 1111 1111 )
