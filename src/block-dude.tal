@@ -1,5 +1,6 @@
 |00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
 |20 @Screen &vector $2 &width $2 &height $2 &auto $1 &pad $1 &x $2 &y $2 &addr $2 &pixel $1 &sprite $1
+|80 @Controller &vector $2 &button $1 &key $1
 
 |0000
   @Rect  &x $2 &y $2 &w $2 &h $2 &color $1 &count
@@ -9,17 +10,17 @@
 
 |0000
   ( object instances ) 
-  @ball  &x $2 &y $2 &w $2 &h $2 &color $1 &horz-speed $2 &horz-dir $1 &vert-speed $2 &vert-dir $1
+  @dude  &x $2 &y $2 &w $2 &h $2 &color $1 &horz-speed $2 &horz-dir $1 &vert-speed $2 &vert-dir $1
   
-  @walls-start
-  @wall1 $9
-  @wall2 $9
-  @wall3 $9
-  @walls-end
+  @blocks-start
+  @block1 $9
+  @block2 $9
+  @block3 $9
+  @blocks-end
   
   ( sentinel (const) values )
   @PastLeftSideOfScreenSentinel $2
-
+  @BlockDim $2
 
 |0100
 	( set 4-color RGB palette )
@@ -28,39 +29,46 @@
 	#f092 .System/b DEO2
 
   #8000 .PastLeftSideOfScreenSentinel STZ2
+  #0020 .BlockDim STZ2
 
-  #000a .ball/x STZ2  
-  #000a .ball/y STZ2
-  #0008 .ball/w STZ2
-  #0008 .ball/h STZ2
-  #02   .ball/color STZ
-  #0005 .ball/horz-speed STZ2
-  #00   .ball/horz-dir STZ
-  #000a .ball/vert-speed STZ2
-  #00   .ball/vert-dir STZ
+  #0020 .dude/w STZ2
+  #0020 .dude/h STZ2
+  #0021 .dude/x STZ2
+  .Screen/height DEI2 .dude/h LDZ2 SUB2
+        .dude/y STZ2
+  #02   .dude/color STZ
+  #0001 .dude/horz-speed STZ2
+  #00   .dude/horz-dir STZ
+  #0002 .dude/vert-speed STZ2
+  #00   .dude/vert-dir STZ
 
-  #001e .wall1 .Rect/w ADD STZ2 ( 30 )
-  #00c8 .wall1 .Rect/h ADD STZ2 ( 200 )
-  #0030 .wall1 .Rect/x ADD STZ2
-  .Screen/height DEI2 .wall1 .Rect/h ADD LDZ2 SUB2
-        .wall1 .Rect/y ADD STZ2
-  #01   .wall1 .Rect/color ADD STZ
+  ( block1: 1 step high, 5px right of dude )
+  .BlockDim LDZ2 .block1 .Rect/w ADD STZ2
+  .BlockDim LDZ2 .block1 .Rect/h ADD STZ2
+  .dude/x LDZ2 .dude/w LDZ2 ADD2 #0003 MUL2
+        .block1 .Rect/x ADD STZ2
+  .Screen/height DEI2 .BlockDim LDZ2 SUB2
+        .block1 .Rect/y ADD STZ2
+  #01   .block1 .Rect/color ADD STZ
 
-  .Screen/width DEI2 DUP2 #0003 DIV2 SUB2
-        .wall2 .Rect/x ADD STZ2
-  #0000 .wall2 .Rect/y ADD STZ2
-  #001e .wall2 .Rect/w ADD STZ2 ( 30 )
-  #00c8 .wall2 .Rect/h ADD STZ2 ( 200 )
-  #01   .wall2 .Rect/color ADD STZ
+  ( block2: 2 steps high, directly right of block1 )
+  .BlockDim LDZ2 .block2 .Rect/w ADD STZ2
+  .BlockDim LDZ2 #0002 MUL2 .block2 .Rect/h ADD STZ2
+  .block1 .Rect/x ADD LDZ2 .BlockDim LDZ2 ADD2
+        .block2 .Rect/x ADD STZ2
+  .Screen/height DEI2 .BlockDim LDZ2 #0002 MUL2 SUB2
+        .block2 .Rect/y ADD STZ2
+  #01   .block2 .Rect/color ADD STZ
 
-  .Screen/width DEI2 #0002 DIV2 #0040 SUB2
-        .wall3 .Rect/x ADD STZ2
-  .Screen/height DEI2 #0002 DIV2
-        .wall3  .Rect/y ADD STZ2
-  #0040 .wall3 .Rect/w ADD STZ2
-  #0014 .wall3 .Rect/h ADD STZ2
-  #01   .wall3 .Rect/color ADD STZ
-  
+  ( block3: 3 steps high, directly right of block2 )
+  .BlockDim LDZ2 .block3 .Rect/w ADD STZ2
+  .BlockDim LDZ2 #0003 MUL2 .block3 .Rect/h ADD STZ2
+  .block2 .Rect/x ADD LDZ2 .BlockDim LDZ2 ADD2
+        .block3 .Rect/x ADD STZ2
+  .Screen/height DEI2 .BlockDim LDZ2 #0003 MUL2 SUB2
+        .block3 .Rect/y ADD STZ2
+  #01   .block3 .Rect/color ADD STZ
+
   ;on-frame .Screen/vector DEO2
  
 BRK
@@ -73,52 +81,46 @@ BRK
 
   ( W: -- )
   ( R: -- )
-  .ball .Ball/horz-dir ;wall-collisions JSR2
-  .ball .Ball/vert-dir ;wall-collisions JSR2
+  .blocks-start
 
-  ( W: -- )
+  ( W: block* )
   ( R: -- )
-  .walls-start
-
-  ( W: wall* )
-  ( R: -- )
-  &draw-walls-loop
-    ( W: wall* )
+  &draw-blocks-loop
+    ( W: block* )
     ( R: -- )
     DUP
 
-    ( W: wall* wall* )
+    ( W: block* block* )
     ( R: -- )
     ;draw-rect JSR2
 
-    ( W: wall* )
+    ( W: block* )
     ( R: -- )
     .Rect/count ADD
 
-    ( W: next-wall-addr* )
+    ( W: next-block-addr* )
     ( R: -- )
     DUP
 
-    ( W: next-wall-addr* next-wall-addr* )
-    .walls-end LTH ?&draw-walls-loop
+    ( W: next-block-addr* next-block-addr* )
+    .blocks-end LTH ?&draw-blocks-loop
   
-  ( W: next-wall-addr* )
+  ( W: next-block-addr* )
   ( R: -- )
   POP
 
   ( W: -- )
   ( R: -- )
-  .ball ;block-dude ;draw-sprite JSR2 
-
-
+  .dude ;block-dude-down-ahead ;draw-sprite-32x32 JSR2
 BRK
+
 @clear-screen ( -> )
   #0000 .Screen/x DEO2
   #0000 .Screen/y DEO2
   #80 .Screen/pixel DEO
 JMP2r
 
-@wall-collisions ( base*  dir-offset -- )
+@block-collisions ( base*  dir-offset -- )
 
   ( W: base* dir-offset )
   ( R: return-addr* )
@@ -186,141 +188,141 @@ JMP2r
     
     ( W: dir-offset base* )
     ( R: return-addr* counter steps-amt )
-    ( .walls-start .wall STZ ( store the beginning of the wall loop in the .wall counter var ) )
-    .walls-start STH
+    ( .blocks-start .block STZ ( store the beginning of the block loop in the .block counter var ) )
+    .blocks-start STH
     
     ( W: dir-offset base* )
-    ( R: return-addr* counter steps-amt wall* )
+    ( R: return-addr* counter steps-amt block* )
     SWP
 
     ( W: base* dir-offset )
-    ( R: return-addr* couner steps-amt wall* )
+    ( R: return-addr* couner steps-amt block* )
     DUP
 
     ( W: base* dir-offset dir-offset )
-    ( R: return-addr* counter steps-amt wall* )
+    ( R: return-addr* counter steps-amt block* )
     .Ball/horz-dir EQU 
 
     ( W: base* dir-offset bool )
-    ( R: return-addr* counter steps-amt wall* )
+    ( R: return-addr* counter steps-amt block* )
     #01 NEQ ?{
       ( W: base* dir-offset )
-      ( return-addr* counter steps-amt wall* )
+      ( return-addr* counter steps-amt block* )
       SWP
 
       ( W: dir-offset base* )
-      ( return-addr* counter steps-amt wall* )
+      ( return-addr* counter steps-amt block* )
       DUP
 
       ( W: dir-offset base* base* )
-      ( R: return-addr* counter steps-amt wall* )
-      ;push-ball-x JSR2 !&walls-loop
+      ( R: return-addr* counter steps-amt block* )
+      ;push-dude-x JSR2 !&blocks-loop
     }
 
     ( W: base* dir-offset )
-    ( R: return-addr* counter steps-amt wall* )
+    ( R: return-addr* counter steps-amt block* )
     SWP
 
     ( W: dir-offset base* )
-    ( R: return-addr* counter steps-amt wall* )
+    ( R: return-addr* counter steps-amt block* )
     DUP
 
     ( W: dir-offset base* base* )
-    ( R: return-addr* counter steps-amt wall* )
-    ;push-ball-y JSR2
+    ( R: return-addr* counter steps-amt block* )
+    ;push-dude-y JSR2
 
-    &walls-loop
+    &blocks-loop
       ( W: dir-offset base* )
-      ( R; return-addr* counter steps-amt wall* )
+      ( R; return-addr* counter steps-amt block* )
       DUP
 
       ( W: dir-offset base* base* )
-      ( R: return-addr* counter steps-amt wall* )
+      ( R: return-addr* counter steps-amt block* )
       STHr
 
-      ( W: dir-offset base* base* wall* )
+      ( W: dir-offset base* base* block* )
       ( R: return-addr* counter steps-amt )
       DUP
 
-      ( W: dir-offset base* base* wall* wall* )
+      ( W: dir-offset base* base* block* block* )
       ( R: return-addr* counter steps-amt )
       STH
 
-      ( W: dir-offset base* base* wall* )
+      ( W: dir-offset base* base* block* )
       ( R: return-addr* counter steps-amt )
       ;check-collision-rect-rect JSR2
     
       ( W: dir-offset base* collision-happened )
-      ( R: return-addr* counter steps-amt wall* )
+      ( R: return-addr* counter steps-amt block* )
       #01 NEQ ?{
         ( W: dir-offset base* )
-        ( R: return-addr* counter steps-amt wall* )
+        ( R: return-addr* counter steps-amt block* )
         OVR
         
         ( W: dir-offset base* dir-offset )
-        ( R: return-addr* counter steps-amt wall* )
+        ( R: return-addr* counter steps-amt block* )
         .Ball/horz-dir EQU 
         
         ( W: dir-offset base* dir-offset bool )
-        ( R: return-addr* counter steps-amt wall* )
+        ( R: return-addr* counter steps-amt block* )
         #01 NEQ ?{
           ( W: dir-offset base* )
-          ( R: return-addr* counter steps-amt wall* )
+          ( R: return-addr* counter steps-amt block* )
           DUP
 
           ( W: dir-offset base* base* )
-          ( R: return-addr* counter steps-amt wall* )
+          ( R: return-addr* counter steps-amt block* )
           DUP
 
           ( W: dir-offset base* base* base* )
-          ( R: return-addr* counter steps-amt wall* )
+          ( R: return-addr* counter steps-amt block* )
           .Ball/horz-dir ;flip-speed JSR2
 
           ( W: dir-offset base* base* )
-          ( R: return-addr* counter steps-amt wall* )
-          ;push-ball-x JSR2 
+          ( R: return-addr* counter steps-amt block* )
+          ;push-dude-x JSR2 
          
           ( W: dir-offset base* )
-          ( R: return-addr* counter-steps-amt wall* ) 
-          !&continue-wall-loop
+          ( R: return-addr* counter-steps-amt block* ) 
+          !&continue-block-loop
         }
 
         ( W: dir-offset base* )
-        ( R: return-addr* counter steps-amt wall* )
+        ( R: return-addr* counter steps-amt block* )
         DUP
 
         ( W: dir-offset base* base* )
-        ( R: return-addr* counter steps-amt wall* )
+        ( R: return-addr* counter steps-amt block* )
         DUP
 
         ( W: dir-offset base *base* base* )
-        ( R; return-addr* counter steps-amt wall* ) 
+        ( R; return-addr* counter steps-amt block* ) 
         .Ball/vert-dir ;flip-speed JSR2
 
         ( W: dir-offset base* base* )
-        ( R; return-addr* counter steps-amt wall* ) 
-        ;push-ball-y JSR2
+        ( R; return-addr* counter steps-amt block* ) 
+        ;push-dude-y JSR2
 
         ( W: dir-offset base* )
-        ( R: return-addr* counter steps-amt wall* )
-        !&continue-wall-loop
+        ( R: return-addr* counter steps-amt block* )
+        !&continue-block-loop
       }
       
-      &continue-wall-loop
+      &continue-block-loop
         ( W: dir-offset base* )
-        ( R: return-addr* counter steps-amt wall* )
+        ( R: return-addr* counter steps-amt block* )
         STHr
 
-        ( W; dir-offset base* wall* )
+        ( W; dir-offset base* block* )
         ( R: return-addr* counter steps-amt )
         .Rect/count ADD DUP STH
 
-        ( W: dir-offset base* next-wall-addr* )
-        ( R: return-addr* counter steps-amt wall* )
-        .walls-end LTH ?&walls-loop
+        ( W: dir-offset base* next-block-addr* )
+        ( R: return-addr* counter steps-amt block* )
+        .blocks-end LTH ?&blocks-loop
 
       ( W: dir-offset base* )
-      ( R: return-addr* counter steps-amt wall* )
+      ( R: return-addr* counter steps-amt block* )
       STHr POP
 
       ( W: dir-offset base* )
@@ -369,7 +371,7 @@ JMP2r
   ;get-addr JSR2 LDZ
 JMP2r
 
-@draw-sprite ( base* sprite* -- )
+@draw-sprite-8x8 ( base* sprite* -- )
   ( W: base* sprite* )
   ( R: return-addr* )
   .Screen/addr DEO2
@@ -755,7 +757,7 @@ JMP2r
   ( R: return-addr* )
   .PastLeftSideOfScreenSentinel LDZ2
   
-  ( if the ball's left side is greater than 0x8000 ( i.e., less than 0 but wrapped around ) )
+  ( if the dude's left side is greater than 0x8000 ( i.e., less than 0 but wrapped around ) )
   ( W: .base* .base/x* .base/x .PLSOSS )
   ( R: return-addr* )
   LTH2 
@@ -766,10 +768,10 @@ JMP2r
     #0000 ( push 0 onto the top of the stack )
     ( W: base* .base/x* #0000 )
     ( R: return-addr* )
-    ROT ( pull the ball's x position address to top of the stack )
+    ROT ( pull the dude's x position address to top of the stack )
     ( W: base* #0000 .base/x* )
     ( R: return-addr* )
-    STZ2 ( move ball position back to 0 )
+    STZ2 ( move dude position back to 0 )
    
     ( W: base* )
     ( R: return-addr* ) 
@@ -818,7 +820,7 @@ JMP2r
 
   ( W: .base/x .base/w )
   ( R: return-addr* base* )
-  ADD2 ( get the right side position of the ball )
+  ADD2 ( get the right side position of the dude )
 
   ( W: .base/right )
   ( R: return-addr* base* )
@@ -826,7 +828,7 @@ JMP2r
 
   ( W: .base/right .Screen/width )
   ( R: return-addr* base* )
-  ( if the ball's right side is greater than the screen width )
+  ( if the dude's right side is greater than the screen width )
   GTH2 
  
   ( W: bool )
@@ -846,7 +848,7 @@ JMP2r
     
     ( W: Screen/width .base/w )
     ( R: return-addr* base* )
-    SUB2 ( subtract the ball's width value from the screen's width to reposition the ball fully on the screen )
+    SUB2 ( subtract the dude's width value from the screen's width to reposition the dude fully on the screen )
 
     ( W: result )
     ( R: return-addr* base* )
@@ -858,7 +860,7 @@ JMP2r
 
     ( W: result .base/x* )
     ( R: return-addr* base* )
-    STZ2 ( store that position as the ball's x position )
+    STZ2 ( store that position as the dude's x position )
    
     ( W: -- )
     ( R: return-addr* base* ) 
@@ -890,7 +892,7 @@ JMP2r
 
   ( W: .base* .base/y )
   .PastLeftSideOfScreenSentinel LDZ2
-  ( if the ball's top side is greater than 0x8000 ( i.e., less than 0 but wrapped around ) )
+  ( if the dude's top side is greater than 0x8000 ( i.e., less than 0 but wrapped around ) )
 
   ( W: base* .base/y .PLSOSS )
   ( R: return-addr* )
@@ -917,7 +919,7 @@ JMP2r
 
     ( W: #0000 base/y )
     ( R: return-addr* base* )
-    STZ2 ( move ball position back to 0 )
+    STZ2 ( move dude position back to 0 )
     
     ( W: -- )
     ( R: return-addr* base* )
@@ -960,17 +962,17 @@ JMP2r
   ( R: return-addr* base* )
   .Ball/h ;push-field-value-short JSR2
 
-  ( W: .ball/y .ball/h )
+  ( W: .dude/y .dude/h )
   ( R: return-addr* base* )
-  ADD2 ( get the bottom side position of the ball )
+  ADD2 ( get the bottom side position of the dude )
 
-  ( W: .ball/bottom )
+  ( W: .dude/bottom )
   ( R: return-addr base* )
   .Screen/height DEI2 ( get the height of the screen ) 
 
-  ( W: .ball/bottom .Screen/height )
+  ( W: .dude/bottom .Screen/height )
   ( R: return-addr* base* )
-  ( if the ball's bottom is greater than the screen height )
+  ( if the dude's bottom is greater than the screen height )
   GTH2 
   
   #01 NEQ ?{
@@ -988,7 +990,7 @@ JMP2r
 
     ( W: .Screen/height base/h )
     ( R: return-addr* base* )
-    SUB2 ( subtract the ball's height value from the screen's height to reposition the ball fully on the screen )
+    SUB2 ( subtract the dude's height value from the screen's height to reposition the dude fully on the screen )
 
     ( W: result )
     ( R: return-addr* base* )
@@ -998,9 +1000,9 @@ JMP2r
     ( R: return-addr* base* )
     .Ball/y ;get-addr JSR2
 
-    ( W: result .ball/y* )
+    ( W: result .dude/y* )
     ( R: return-addr* base* )
-    STZ2 ( store that position as the ball's y position )
+    STZ2 ( store that position as the dude's y position )
    
     ( W: -- )
     ( R: return-addr* base* ) 
@@ -1076,7 +1078,7 @@ JMP2r
 
 JMP2r
 
-@push-ball-x ( base* -- )
+@push-dude-x ( base* -- )
   ( W: base* )
   ( R: return-addr* )
   STHk
@@ -1112,7 +1114,7 @@ JMP2r
  
 JMP2r
 
-@push-ball-y ( base* -- )
+@push-dude-y ( base* -- )
   ( W: base* )
   ( R: return-addr* )
   STHk
@@ -1148,12 +1150,51 @@ JMP2r
  
 JMP2r
 
-@block-dude
-	00 ( ........ -> 0000 0000 )
-	38 ( ..XXX... -> 0011 1000 )
-	38 ( ..XXX... -> 0011 1000 )
-	54 ( .X.X.X.. -> 0101 0100 )
-	ba ( X.XXX.X. -> 1011 1010 )
-	28 ( ..X.X... -> 0010 1000 )
-	66 ( .XX..XX. -> 0110 0110 )
-	66 ( .XX..XX. -> 0110 0110 )
+@draw-sprite-32x32 ( base* sprite* -- )
+  ( W: base* sprite* )
+  ( R: return-addr* )
+  .Screen/addr DEO2
+
+  ( set auto-X [#01] + auto-addr [#04] = #05 )
+  #05 .Screen/auto DEO
+
+  ( W: base* )
+  ( R: return-addr* )
+  STH
+
+  ( W: -- )
+  ( R: return-addr* base* )
+  #0004 #0000
+
+  ( W: row-limit=4 row=0 )
+  ( R: return-addr* base* )
+  &row
+    ( reset X to base/x at the start of each 32px row )
+    STHrk .Rect/x ;push-field-value-short JSR2
+    .Screen/x DEO2
+
+    ( calculate Y = base/y + [row * 8] )
+    DUP2 #0008 MUL2
+    STHrk .Rect/y ;push-field-value-short JSR2
+    ADD2
+    .Screen/y DEO2
+
+    ( load color byte and draw 4 consecutive 8x8 tiles across the row )
+    STHrk .Rect/color ;push-field-value-byte JSR2
+    DUP .Screen/sprite DEO
+    DUP .Screen/sprite DEO
+    DUP .Screen/sprite DEO
+        .Screen/sprite DEO
+
+    INC2 GTH2k ?&row
+
+  ( clean up loop counters and stashed base* )
+  POP2 POP2
+  STHr POP
+
+  ( reset .Screen/auto so single sprites and pixels work normally )
+  #00 .Screen/auto DEO
+
+JMP2r
+
+~assets/tal/sprites.tal

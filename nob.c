@@ -4,8 +4,9 @@
 
 #define BUILD_DIR "./build/"
 #define SRC_DIR "./src/"
+#define ASSETS_DIR "./assets/"
 
-#define BUILD_ASCII2UXNSPRITES
+//#define BUILD_ASCII2UXNSPRITES
 #define BUILD_WINDOW
 
 int main(int argc, char **argv)
@@ -26,8 +27,12 @@ int main(int argc, char **argv)
       }
     } 
 #elifdef BUILD_WINDOW
+    cmd_append(&cmd, BUILD_DIR"ascii2uxnsprites", "-i", ASSETS_DIR"txt", "-o", ASSETS_DIR"tal", "-c", ASSETS_DIR"tal/sprites.tal");
+    if (!cmd_run(&cmd)) return 1;
+    
     cmd_append(&cmd, "uxnasm", SRC_DIR"window.tal", BUILD_DIR"window.rom");
     if (!cmd_run(&cmd)) return 1;
+    
     if (argc > 0) {
       const char* arg = shift(argv, argc);
       if (strcmp(arg, "run") == 0) {
