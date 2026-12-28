@@ -57,19 +57,19 @@ int main(int argc, char** argv) {
       exit(0);
   }
 
-  if (strlen(*input_fp)) {
-    
-  } else {
-    fprintf(stderr, "[ERROR]: Missing input file path!\n");
-    exit(1);
+  if (argc < 1) {
+      usage(stderr);
+      fprintf(stderr, "[ERROR]: Missing input file path!\n");
+      exit(1);
   }
+ 
+  *input_fp = argv[0];
 
   String_View dir = sv_from_cstr(temp_dir_name(*input_fp));
   String_View file_name = sv_from_cstr(temp_file_name(*input_fp));
   file_name = sv_chop_by_delim(&file_name, '.');
-  String_View ext = sv_from_cstr(temp_file_ext(*input_fp));
 
-  const char* out_fp = temp_sprintf(SV_Fmt"/"SV_Fmt"-out"SV_Fmt, SV_Arg(dir), SV_Arg(file_name), SV_Arg(ext));
+  const char* out_fp = temp_sprintf(SV_Fmt"/"SV_Fmt"-out.tal", SV_Arg(dir), SV_Arg(file_name));
   nob_log(INFO, "%s", out_fp);
 
   String_Builder sb = {0};
