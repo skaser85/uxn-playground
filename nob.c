@@ -7,7 +7,8 @@
 #define ASSETS_DIR "./assets/"
 
 //#define BUILD_ASCII2UXNSPRITES
-#define BUILD_WINDOW
+//#define BUILD_WINDOW
+#define BUILD_OTHER
 
 int main(int argc, char **argv)
 {
@@ -30,13 +31,28 @@ int main(int argc, char **argv)
     cmd_append(&cmd, BUILD_DIR"ascii2uxnsprites", "-i", ASSETS_DIR"txt", "-o", ASSETS_DIR"tal", "-c", ASSETS_DIR"tal/sprites.tal");
     if (!cmd_run(&cmd)) return 1;
     
-    cmd_append(&cmd, "uxnasm", SRC_DIR"window.tal", BUILD_DIR"window.rom");
+    cmd_append(&cmd, "uxnasm", SRC_DIR"block-dude.tal", BUILD_DIR"block-dude.rom");
     if (!cmd_run(&cmd)) return 1;
     
     if (argc > 0) {
       const char* arg = shift(argv, argc);
       if (strcmp(arg, "run") == 0) {
-        cmd_append(&cmd, "uxn2", "-2", BUILD_DIR"window.rom");
+        cmd_append(&cmd, "uxn2", "-2", BUILD_DIR"block-dude.rom");
+        if (!cmd_run(&cmd)) return 1;
+      }
+    }
+#elifdef BUILD_OTHER
+    cmd_append(&cmd, "cc", "-Wall", "-Wextra", "-ggdb");
+    cmd_append(&cmd, "-I./src/third-party/raylib/src");
+    cmd_append(&cmd, "-o", BUILD_DIR"sprite-maker", SRC_DIR"sprite-maker.c");
+    cmd_append(&cmd, "./src/third-party/raylib/src/libraylib.a");
+    cmd_append(&cmd, "-lGL", "-lm", "-lpthread", "-ldl", "-lrt", "-lX11");
+    if (!cmd_run(&cmd)) return 1;
+
+    if (argc > 0) {
+      const char* arg = shift(argv, argc);
+      if (strcmp(arg, "run") == 0) {
+        cmd_append(&cmd, BUILD_DIR"sprite-maker");
         if (!cmd_run(&cmd)) return 1;
       }
     } 
