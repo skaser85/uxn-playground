@@ -122,8 +122,37 @@ bool convert_file(const char* input_path, String_Builder* output_sb) {
   return true;
 }
 
+bool Tal2SingleFile(const char* path, const char* output_fp) {
+  File_Paths files = {0};
+  if (!read_entire_dir(path, &files)) return false;
+  
+  if (files.count == 0) {
+    nob_log(ERROR, "%s does not contain any files!", path);
+    return false;
+  }
+
+  String_Builder out = {0};
+  for (size_t i = 0; i < files.count; ++i) {
+    const char* file_name = files.items[i];
+    
+    if (strcmp(file_name, ".") == 0 || strcmp(file_name, "..") == 0 ||
+        strcmp(file_name, temp_file_name(output_fp)) == 0) continue;
+   
+    nob_log(INFO, "Adding file %s to %s!", file_name, output_fp); 
+    const char* f = temp_sprintf("%s/%s", path, file_name);
+    
+    if (!read_entire_file(f, &out)) return false;
+    sb_appendf(&out, "\n");
+  }
+  
+  if (!write_entire_file(output_fp, out.items, out.count)) return false;
+  
+  return true;
+}
+
 int main(int argc, char** argv) {
   bool* help = flag_bool("help", false, "Print this help message");
+  char** mode = flag_str("m", "txt2tal", "Valid modes: txt2tal, tal2singefile");
   char** input_path = flag_str("i", "", "Input ASCII sprite file path or directory path");
   char** output_path = flag_str("o", "", "Output Uxntal .tal file path or directory path");
   char** combined_output_fp = flag_str("c", "", "File path to output file that will contain all .tal sprites in one file");
@@ -139,10 +168,24 @@ int main(int argc, char** argv) {
       exit(0);
   }
 
-  // Allow either `-i path` or positional `path`
-  if (*input_path == NULL || strlen(*input_path) == 0) {
+  if (*mode == NULL || strlen(*mode) == 0) {
       if (flag_rest_argc() > 0) {
           *input_path = flag_rest_argv()[0];
+          if (strcmp(*mode, "txt2tal") > 0 && strcmp(*mode, "tal2singlefile") > 0) {
+            usage(stderr);
+            fprintf(stderr, "[ERROR]: Invalid mode provided!");
+            exit(1);
+          }
+      } else {
+          usage(stderr);
+          fprintf(stderr, "[ERROR]: Missing input file path (-i)!\n");
+          exit(1);
+      }
+  }
+  
+  if (*input_path == NULL || strlen(*input_path) == 0) {
+      if (flag_rest_argc() > 2) {
+          *input_path = flag_rest_argv()[1];
       } else {
           usage(stderr);
           fprintf(stderr, "[ERROR]: Missing input file path (-i)!\n");
@@ -155,8 +198,8 @@ int main(int argc, char** argv) {
   String_View file_name = sv_from_cstr(temp_file_name(*input_path));
   file_name = sv_chop_by_delim(&file_name, '.');
   if (*output_path == NULL || strlen(*output_path) == 0) {
-    if (flag_rest_argc() > 1) {
-      *output_path = flag_rest_argv()[1];
+    if (flag_rest_argc() > 3) {
+      *output_path = flag_rest_argv()[2];
     } else {
       usage(stderr);
       fprintf(stderr, "[ERROR]: Missing output file path (-o)!\n");
@@ -165,7 +208,8 @@ int main(int argc, char** argv) {
   }
 
   File_Type output_file_type = get_file_type(*output_path);
-  if ((output_file_type == FILE_DIRECTORY || input_file_type == FILE_DIRECTORY) &&
+  if ((strcmp(*mode, "txt2tal") == 0) &&
+      (output_file_type == FILE_DIRECTORY || input_file_type == FILE_DIRECTORY) &&
       !(output_file_type == FILE_DIRECTORY && input_file_type == FILE_DIRECTORY)) {
     usage(stderr);
     fprintf(stderr, "[ERROR]: If input or output is a directory, both must be a directory!");
@@ -175,20 +219,19 @@ int main(int argc, char** argv) {
   bool use_dir = output_file_type == FILE_DIRECTORY && input_file_type == FILE_DIRECTORY;
 
   if (*combined_output_fp == NULL || strlen(*combined_output_fp) == 0) {
-    if (use_dir && flag_rest_argc() < 3) {
+    if (use_dir && flag_rest_argc() < 4) {
       usage(stderr);
       fprintf(stderr, "[ERROR]: combined_output_fp flag (-c) must be used if both input and output are directories!\n");
       exit(1);
-    } else if (flag_rest_argc() >= 3) {
-      *combined_output_fp = flag_rest_argv()[2];
+    } else if (flag_rest_argc() >= 4) {
+      *combined_output_fp = flag_rest_argv()[3];
     }
   }
 
-  if (use_dir) {
+  if (strcmp(*mode, "txt2tal") == 0 && use_dir) {
     File_Paths files = {0};
     if (!read_entire_dir(*input_path, &files)) return 1;
 
-    String_Builder output = {0};
     String_Builder sb = {0};
     for (size_t i = 0; i < files.count; ++i) {
       const char* file_name = files.items[i];
@@ -199,18 +242,21 @@ int main(int argc, char** argv) {
       nob_log(INFO, "[ascii2uxnsprites] Successfully converted file %s!", file_name);
       const char* out_fp = temp_sprintf("%s/%s.tal", *output_path, file_name);
       if (!write_entire_file(out_fp, sb.items, sb.count)) return 1;
-      sb_appendf(&output, "\n");
-      for (size_t k = 0; k < sb.count; ++k) {
-        da_append(&output, sb.items[k]);
-      }
     }
+  
+    if (!Tal2SingleFile(*output_path, *combined_output_fp)) return 1;
 
-    if (!write_entire_file(*combined_output_fp, output.items, output.count)) return 1;
-  } else {
+  } else if (strcmp(*mode, "txt2tal") == 0 && !use_dir) {
     String_Builder sb = {0};
     if (!convert_file(*input_path, &sb)) return 1;
     nob_log(INFO, "[ascii2uxnsprites] Successfully converted file %s!", temp_file_name(*input_path));
     if (!write_entire_file(*output_path, sb.items, sb.count)) return 1;
+  } else if (strcmp(*mode, "tal2singlefile") == 0) {
+    if (get_file_type(*input_path) != FILE_DIRECTORY) {
+      nob_log(ERROR, "In tal2singlefile mode, -i must be a directory!");
+      return 1;
+    }
+    if (!Tal2SingleFile(*input_path, *output_path)) return 1;
   }
 
   return 0;
